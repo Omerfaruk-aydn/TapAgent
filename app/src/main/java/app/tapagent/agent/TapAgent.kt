@@ -1,0 +1,152 @@
+package app.tapagent.agent
+
+import app.tapagent.access.ScreenController
+import app.tapagent.access.Screenshot
+import app.tapagent.actions.DeviceActions
+import app.tapagent.actions.ToolExecutor
+import app.tapagent.data.TapAgentSettings
+import app.tapagent.net.DecisionClient
+import app.tapagent.net.DecisionException
+import app.tapagent.net.DecisionProtocol
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Base64
+
+data class AgentResult(val ok: Boolean, val summary: String, val trace: TraceMarks?)
+
+/**
+ * Metin komutunu DeepSeek-V4.1-Flash ile yürütür: araç çağrısı -> cihaz eylemi -> güncel ekran -> sonuç.
+ * Ekran görüntüsü yalnızca araç sonucu gerektirdiğinde ya da see_screen çağrıldığında eklenir.
+ */
+class TapAgent(
+    private val settings: TapAgentSettings,
+    private val apiKey: String,
+    private val http: OkHttpClient,
+    private val screen: ScreenController,
+    private val actions: DeviceActions,
+    private val trace: LatencyTrace,
+    private val settleMs: Long = 350
+) {
+    private val executor = ToolExecutor(actions, screen)
+
+    suspend fun run(command: String): AgentResult {
+        val messages = JSONArray()
+            .put(DecisionProtocol.systemMessage(systemPrompt()))
+            .put(DecisionProtocol.userMessage(command))
+        val tools = AgentTools.schema()
+        var steps = 0
+        var rounds = 0
+        var emptyReplies = 0
+        val maxRounds = settings.maxScreenSteps + 6
+        return try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                if (++rounds > maxRounds) {
+                    trace.markThinkEnd()
+                    return AgentResult(false, "Adım sınırı aşıldı, görev tamamlanamadı.", trace.marks())
+                }
+                if (rounds == 1) trace.markThinkStart()
+                val marked = booleanArrayOf(trace.firstTokenAt != null)
+                val decision = DecisionClient(
+                    baseUrl = settings.chatBaseUrl,
+                    apiKey = apiKey,
+                    model = settings.decisionModel,
+                    http = http,
+                    onFirstToken = {
+                        if (!marked[0]) {
+                            marked[0] = true
+                            trace.markFirstToken()
+                        }
+                    }
+                ).complete(messages, tools)
+
+                if (decision.toolCalls.isEmpty()) {
+                    if (decision.content.isNotBlank()) {
+                        trace.markThinkEnd()
+                        return AgentResult(true, decision.content, trace.marks())
+                    }
+                    if (++emptyReplies > 1) {
+                        trace.markThinkEnd()
+                        return AgentResult(false, "Model boş yanıt döndürdü.", trace.marks())
+                    }
+                    messages.put(DecisionProtocol.userMessage("Yanıtın boştu. Kullanıcıya kısa bir sonuç özeti yaz."))
+                    continue
+                }
+                emptyReplies = 0
+                messages.put(DecisionProtocol.assistantMessage(decision.content, decision.toolCalls))
+
+                var directShot: Screenshot? = null
+                var needFreshShot = false
+                for (call in decision.toolCalls) {
+                    if (call.name == AgentTools.FINISH) {
+                        val summary = parseArgs(call.arguments).optString("summary").trim()
+                            .ifBlank { decision.content.trim().ifBlank { "Tamamlandı." } }
+                        trace.markThinkEnd()
+                        return AgentResult(true, summary, trace.marks())
+                    }
+                    if (steps >= settings.maxScreenSteps) {
+                        messages.put(
+                            DecisionProtocol.toolResult(
+                                call.id,
+                                """{"ok":false,"error":"Adım sınırına ulaşıldı. Elindeki bilgiyle finish çağır."}"""
+                            )
+                        )
+                        continue
+                    }
+                    steps++
+                    val outcome = executor.execute(call.name, parseArgs(call.arguments))
+                    if (outcome.screenshot != null) directShot = outcome.screenshot
+                    if (outcome.captureAfter) needFreshShot = true
+                    messages.put(DecisionProtocol.toolResult(call.id, outcome.detail))
+                }
+
+                var attached = directShot
+                if (attached == null && needFreshShot) {
+                    delay(settleMs)
+                    attached = screen.screenshot()
+                }
+                if (attached != null) {
+                    val text = "Güncel ekran görüntüsü (gerçek çözünürlük ${attached.width}x${attached.height} piksel; " +
+                        "dokunma ve kaydırma koordinatları bu piksel uzayındadır)."
+                    val b64 = Base64.getEncoder().encodeToString(attached.jpeg)
+                    messages.put(DecisionProtocol.imageMessage(text, "image/jpeg", b64))
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            AgentResult(false, "Beklenmeyen döngü sonu.", trace.marks())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DecisionException) {
+            trace.markThinkEnd()
+            AgentResult(false, "Model hatası: ${e.message}", trace.marks())
+        } catch (t: Throwable) {
+            trace.markThinkEnd()
+            AgentResult(false, "Beklenmeyen hata: ${t.message ?: t.javaClass.simpleName}", trace.marks())
+        }
+    }
+
+    private fun parseArgs(raw: String): JSONObject = try {
+        JSONObject(raw.ifBlank { "{}" })
+    } catch (t: Throwable) {
+        JSONObject()
+    }
+
+    private fun systemPrompt(): String = """
+        Sen TapAgent adlı bir Android telefon ajanısın. Kullanıcının sesli komutunu telefondaki gerçek eylemlerle tamamlarsın.
+
+        Kurallar:
+        - Yüklü bir uygulamayı açmak için open_app kullan (label: uygulamanın görünen adı, ör. YouTube, WhatsApp, Ayarlar).
+        - Çalan telefonu cevaplamak için answer_call kullan.
+        - Web adresi açmak için open_url kullan.
+        - Ekranda gezinmek, dokunmak, yazı yazmak, kaydırmak gerekiyorsa önce see_screen ile ekranı gör; sonra tap / swipe / type_text / press_key kullan. Koordinatlar tüm ekranın gerçek piksel çözünürlüğündedir (görüntünün yanında bildirilir).
+        - Bir işlem yaptıktan sonra ekran görüntüsü sana gönderilir; gerekirse buna göre devam et. Gereksiz adım atmadan en kısa yoldan sonuca ulaş.
+        - Şifre alanlarına asla yazma. Ödeme, para transferi, silme gibi geri alınamaz işlemleri onaylamadan yapma.
+        - İşin bitince ya da yapılamıyorsa mutlaka finish çağır. finish özeti kullanıcıya okunacak kadar kısa (1-2 cümle) ve dürüst olsun.
+        - Yanıtların kullanıcının diliyle (Türkçe) olsun.
+    """.trimIndent()
+}
