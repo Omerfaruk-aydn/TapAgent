@@ -79,6 +79,8 @@ Release imzalama ortam değişkenleriyle yapılır (`TAPAGENT_KEYSTORE`, `TAPAGE
 TAPAGENT_API_KEY=... node tools/latency_probe.mjs
 ```
 
+Ortam değişkenleri: `TAPAGENT_API_KEY` (zorunlu); `TAPAGENT_CHAT_MODEL` (varsayılan `deepseek-v4.1-flash`); `TAPAGENT_REALTIME_MODEL` (varsayılan `qwen-audio-3.0-realtime-plus`); `TAPAGENT_CHAT_URL`, `TAPAGENT_REALTIME_URL` (uç noktayı değiştirmek için); `TAPAGENT_SAMPLES` (varsayılan 3, 1-10 arası); `TAPAGENT_PCM` (ham 16 kHz mono s16le dosyası; verilmezse 700 ms'lik ton üretilir).
+
 Hedef: uyanıştan eyleme ~1.0-1.4 s. Bu hedef ölçüm sonuçlarına bağlıdır; anahtar olmadan prob çalışmaz.
 
 ## Sürüm 0.1.0

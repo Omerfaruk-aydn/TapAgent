@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// TapAgent Token Plan gecikme probu.
-// Ölçer: (1) chat modeli TTFT + toplam süre (araç çağrılı akış), (2) realtime model
-// oturum açılış süresi + commit -> transkript olayı süresi.
-// Kullanım: TAPAGENT_API_KEY=... node tools/latency_probe.mjs
-// Ortam: TAPAGENT_CHAT_MODEL, TAPAGENT_REALTIME_MODEL, TAPAGENT_CHAT_URL, TAPAGENT_REALTIME_URL,
-//        TAPAGENT_SAMPLES (varsayılan 3), TAPAGENT_PCM (ham 16 kHz mono s16le dosya yolu)
+/**
+ * TapAgent Token Plan gecikme probu: chat TTFT + toplam süre ve realtime oturum açılış +
+ * commit -> transkript süresini ölçer. Kullanım ve ortam değişkenleri README'deki
+ * "Gecikme ölçümü" bölümündedir.
+ */
 
 const API_KEY = process.env.TAPAGENT_API_KEY || "";
 const CHAT_MODEL = process.env.TAPAGENT_CHAT_MODEL || "deepseek-v4.1-flash";
@@ -137,10 +136,20 @@ function realtimeProbe() {
     let commitAt = null;
     let sessionReady = false;
     const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${API_KEY}` } });
-    const timer = setTimeout(() => { try { ws.close(); } catch {} reject(new Error("realtime 20 s içinde tamamlanmadı")); }, 20000);
+    const closeSocket = (reason) => {
+      try {
+        ws.close();
+      } catch (error) {
+        console.log(`uyarı: realtime soketi kapatılamadı (${reason}): ${error.message}`);
+      }
+    };
+    const timer = setTimeout(() => {
+      closeSocket("zaman aşımı");
+      reject(new Error("realtime 20 s içinde tamamlanmadı"));
+    }, 20000);
     const finish = (value, error) => {
       clearTimeout(timer);
-      try { ws.close(); } catch {}
+      closeSocket(error ? "hata" : "tamamlandı");
       if (error) reject(error); else resolve(value);
     };
     ws.addEventListener("open", () => { openedAt = performance.now(); });
