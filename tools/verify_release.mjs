@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * v0.1.1 GitHub Release doğrulaması: asset listesini kontrol eder, tapagent.apk +
+ * v0.1.2 GitHub Release doğrulaması: asset listesini kontrol eder, tapagent.apk +
  * tapagent.apk.sha256 indirir, SHA-256 eşleşmesini ve apksigner v2 imzasını doğrular.
  * Ağa bağlıdır: gh CLI (GH_PATH ile ezilebilir), JDK 17 (JAVA_HOME ya da D:/Android/jdk17),
  * Android SDK build-tools (ANDROID_HOME / ANDROID_SDK_ROOT ya da D:/Android/Sdk).
@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = "Omerfaruk-aydn/TapAgent";
-const TAG = "v0.1.1";
+const TAG = "v0.1.2";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REQUIRED_ASSETS = ["tapagent.apk", "tapagent.apk.sha256"];
 

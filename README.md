@@ -88,11 +88,16 @@ Hedef: uyanıştan eyleme ~1.0-1.4 s. Bu hedef ölçüm sonuçlarına bağlıdı
 ```sh
 node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata + sahte yerel sunucularla anahtarlı ölçüm
 node --test tools/latency_probe.redteam.test.mjs  # prob sertleştirme: hatalı girdi, askıda kalan sunucu, sorgu parametreli URL
-node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.1 etiketi, belgeler
-node tools/verify_release.mjs              # GitHub Release v0.1.1: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+node --test tools/latency_probe.redteam2.test.mjs  # prob ikinci kırmızı takım: commit sonrası kapanan realtime soketi, sessiz askı
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.2 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.1.2: asset indir, SHA-256 karşılaştır, apksigner --print-certs
 ```
 
 `tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
+
+## Sürüm 0.1.2
+
+- İkinci kırmızı takım turu düzeltmeleri: prob, realtime soketi commit sonrası kapanınca 20 sn beklemeden hata veriyor; realtime URL'si mevcut sorgu parametrelerini ve `#fragment` parçasını koruyor; karar akışına toplam süre sınırı eklendi (yavaş damlayan yanıtlar askıda kalmıyor); düz metin hata zarfları yüzeye çıkıyor; `type_text` dize olmayan ve boş argümanları reddediyor.
 
 ## Sürüm 0.1.1
 
