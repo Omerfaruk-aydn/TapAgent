@@ -12,7 +12,10 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resumeWithException
 
 /** Token Plan OpenAI-uyumlu sohbet ucuna araçlı, akışlı istek atar. */
@@ -43,42 +46,70 @@ class DecisionClient(
         }
         val client = http.newBuilder().readTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         val call = client.newCall(request)
+        val timedOut = AtomicBoolean(false)
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(1L))
         return suspendCancellableCoroutine { cont ->
-            // İptal edildiğinde bloklayan sokuma okumasını kesmek için çağrı iptal edilir.
-            cont.invokeOnCancellation { call.cancel() }
+            // Toplam süre sınırı: sunucu yavaş yavaş bayt göndererek okuma zaman aşımını
+            // sıfırlasa bile çağrı timeoutMs dolunca kesilir.
+            val watchdog = if (timeoutMs > 0) {
+                WATCHDOG.schedule({
+                    if (timedOut.compareAndSet(false, true)) call.cancel()
+                }, timeoutMs, TimeUnit.MILLISECONDS)
+            } else {
+                null
+            }
+            // İptal edildiğinde bloklayan soket okumasını kesmek için çağrı iptal edilir.
+            cont.invokeOnCancellation {
+                watchdog?.cancel(false)
+                call.cancel()
+            }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
+                    watchdog?.cancel(false)
                     if (!cont.isActive) return
-                    val error = if (call.isCanceled()) {
-                        CancellationException("İstek iptal edildi")
-                    } else {
-                        DecisionException("Ağ hatası: ${e.message ?: e.javaClass.simpleName}")
+                    val error = when {
+                        timedOut.get() -> timeoutError()
+                        call.isCanceled() -> CancellationException("İstek iptal edildi")
+                        else -> DecisionException("Ağ hatası: ${e.message ?: e.javaClass.simpleName}")
                     }
                     cont.resumeWithException(error)
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     val outcome = try {
-                        response.use { resp -> readStream(resp, { cont.isActive }, onProgress) }
+                        response.use { resp -> readStream(resp, { cont.isActive }, onProgress, deadlineNanos) }
                     } catch (e: DecisionException) {
-                        Result.failure(e)
+                        Result.failure(if (timedOut.get()) timeoutError() else e)
                     } catch (e: IOException) {
-                        if (call.isCanceled()) Result.failure(CancellationException("İstek iptal edildi"))
-                        else Result.failure(DecisionException("Ağ hatası: ${e.message ?: e.javaClass.simpleName}"))
+                        Result.failure(
+                            when {
+                                timedOut.get() -> timeoutError()
+                                !cont.isActive || call.isCanceled() -> CancellationException("İstek iptal edildi")
+                                else -> DecisionException("Ağ hatası: ${e.message ?: e.javaClass.simpleName}")
+                            }
+                        )
                     } catch (e: Throwable) {
-                        if (e is CancellationException) Result.failure(e)
-                        else Result.failure(DecisionException("Beklenmeyen hata: ${e.message ?: e.javaClass.simpleName}"))
+                        when {
+                            e is CancellationException -> Result.failure(e)
+                            timedOut.get() -> Result.failure(timeoutError())
+                            else -> Result.failure(DecisionException("Beklenmeyen hata: ${e.message ?: e.javaClass.simpleName}"))
+                        }
                     }
+                    watchdog?.cancel(false)
                     if (cont.isActive) cont.resumeWith(outcome)
                 }
             })
         }
     }
 
+    private fun timeoutError(): DecisionException =
+        DecisionException("Karar isteği $timeoutMs ms içinde tamamlanmadı")
+
     private fun readStream(
         response: Response,
         isActive: () -> Boolean,
-        onProgress: (DecisionStreamState) -> Unit
+        onProgress: (DecisionStreamState) -> Unit,
+        deadlineNanos: Long
     ): Result<Decision> {
         if (!response.isSuccessful) {
             val body = response.body?.string()?.take(800).orEmpty()
@@ -90,6 +121,7 @@ class DecisionClient(
         var first = false
         while (true) {
             if (!isActive()) return Result.failure(CancellationException("İstek iptal edildi"))
+            if (timeoutMs > 0 && System.nanoTime() > deadlineNanos) return Result.failure(timeoutError())
             val line = source.readUtf8Line() ?: break
             if (DecisionProtocol.isDone(line)) break
             val data = DecisionProtocol.ssePayload(line) ?: continue
@@ -120,5 +152,8 @@ class DecisionClient(
 
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        private val WATCHDOG: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "tapagent-decision-timeout").apply { isDaemon = true }
+        }
     }
 }
