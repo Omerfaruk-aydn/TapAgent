@@ -17,6 +17,18 @@ function fail(message) {
   process.exit(1);
 }
 
+function exitAfterFlush() {
+  // Ölçüm bitti; sunucu close el sıkışmasına cevap vermese bile süreç takılı kalmasın.
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    process.exit(0);
+  };
+  process.stdout.write("", finish);
+  setTimeout(finish, 250).unref();
+}
+
 function parseSamples(raw) {
   const value = Number(raw);
   if (!Number.isFinite(value) || !Number.isInteger(value)) {
@@ -150,8 +162,20 @@ if (process.env.TAPAGENT_PCM) {
   pcmSource = tonePcm(700);
 }
 
+function errorText(error) {
+  if (typeof error === "string") return error.trim();
+  if (error && typeof error === "object") {
+    const code = typeof error.code === "string" ? error.code.trim() : "";
+    const message = typeof error.message === "string" ? error.message.trim() : "";
+    return code || message;
+  }
+  return "";
+}
+
 function realtimeUrl() {
   const parsed = new URL(REALTIME_URL);
+  // WebSocket URL'leri fragment kabul etmez (WHATWG); sunucuya da gitmez, at.
+  parsed.hash = "";
   parsed.searchParams.set("model", REALTIME_MODEL);
   return parsed.toString();
 }
@@ -190,8 +214,10 @@ function realtimeProbe() {
     ws.addEventListener("message", (event) => {
       let json;
       try { json = JSON.parse(String(event.data)); } catch { return; }
+      if (!json || typeof json !== "object" || Array.isArray(json)) return;
       if (json.type === "error") {
-        finish(null, new Error(`realtime hata: ${(json.error && (json.error.code || json.error.message)) || json.message || "bilinmiyor"}`));
+        const reason = errorText(json.error) || (typeof json.message === "string" ? json.message.trim() : "") || "bilinmiyor";
+        finish(null, new Error(`realtime hata: ${reason}`));
         return;
       }
       if (json.type === "session.updated" && !sessionReady) {
@@ -215,7 +241,7 @@ function realtimeProbe() {
           ready: Math.round(commitAt - started),
           transcript: Math.round(performance.now() - commitAt),
           event: json.type.split(".").pop(),
-          text: String(json.transcript || json.error?.message || "")
+          text: String(json.transcript || errorText(json.error) || "")
         });
       }
     });
@@ -253,6 +279,7 @@ try {
   summary("realtime bağlantı", connectTimes);
   summary("realtime oturum hazır", readyTimes);
   summary("realtime commit→olay", transcriptTimes);
+  exitAfterFlush();
 } catch (error) {
   fail(error && error.message ? error.message : String(error));
 }
