@@ -89,11 +89,17 @@ Hedef: uyanıştan eyleme ~1.0-1.4 s. Bu hedef ölçüm sonuçlarına bağlıdı
 node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata + sahte yerel sunucularla anahtarlı ölçüm
 node --test tools/latency_probe.redteam.test.mjs  # prob sertleştirme: hatalı girdi, askıda kalan sunucu, sorgu parametreli URL
 node --test tools/latency_probe.redteam2.test.mjs  # prob ikinci kırmızı takım: commit sonrası kapanan realtime soketi, sessiz askı
-node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.2 etiketi, belgeler
-node tools/verify_release.mjs              # GitHub Release v0.1.2: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+node --test tools/latency_probe.redteam3.test.mjs  # prob üçüncü kırmızı takım: düz metin hata, null çerçeve, #fragment, close el sıkışması
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.3 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.1.3: asset indir, SHA-256 karşılaştır, apksigner --print-certs
 ```
 
 `tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
+
+## Sürüm 0.1.3
+
+- Üçüncü kırmızı takım turu düzeltmeleri (prob): realtime `error` olayı ve `transcription.failed` nedeni düz metin `error` alanında da korunuyor; nesne olmayan JSON çerçeveleri (`null`) yok sayılıyor; `#fragment` içeren realtime URL'si probu düşürmüyor; başarılı ölçümden sonra sunucu close el sıkışmasına cevap vermese bile prob takılmadan 0 koduyla çıkıyor.
+- Kotlin: üçüncü kırmızı takım regresyon testleri eklendi (`RealtimeProtocol.buildUrl` sorgu/fragment/kodlama, `DecisionClient` eşzamanlı süre bekçisi + iptal sonrası çağrı + düz metin hata, `ToolExecutor` `type_text` tür doğrulaması).
 
 ## Sürüm 0.1.2
 

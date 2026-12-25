@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Depo ve sürüm etiketi kontrolleri: git çalışma ağacı, adım commit'leri,
- * HEAD == origin/main, v0.1.2 etiketi ve belgeler.
+ * HEAD == origin/main, v0.1.3 etiketi ve belgeler.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const TAG = "v0.1.2";
+const TAG = "v0.1.3";
 const MIN_COMMITS = 15;
 
 function fail(message) {
@@ -44,7 +44,7 @@ try {
     if (!fs.existsSync(full) || fs.statSync(full).size === 0) fail(`belge eksik ya da boş: ${doc}`);
   }
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
-  for (const needle of ["Gecikme ölçümü", "tools/latency_probe.mjs", "tools/latency_probe.test.mjs", "tools/verify_repo.mjs", "tools/verify_release.mjs"]) {
+  for (const needle of ["Gecikme ölçümü", "tools/latency_probe.mjs", "tools/latency_probe.test.mjs", "tools/latency_probe.redteam3.test.mjs", "tools/verify_repo.mjs", "tools/verify_release.mjs"]) {
     if (!readme.includes(needle)) fail(`README.md içinde beklenen bölüm yok: ${needle}`);
   }
   const branch = git("rev-parse", "--abbrev-ref", "HEAD");
