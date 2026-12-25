@@ -10,15 +10,25 @@ const CHAT_MODEL = process.env.TAPAGENT_CHAT_MODEL || "deepseek-v4.1-flash";
 const REALTIME_MODEL = process.env.TAPAGENT_REALTIME_MODEL || "qwen-audio-3.0-realtime-plus";
 const CHAT_URL = process.env.TAPAGENT_CHAT_URL || "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions";
 const REALTIME_URL = process.env.TAPAGENT_REALTIME_URL || "wss://token-plan.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime";
-const SAMPLES = Math.max(1, Math.min(10, Number(process.env.TAPAGENT_SAMPLES || 3)));
-
-if (!API_KEY) {
-  console.log("ERROR: TAPAGENT_API_KEY ortam değişkeni tanımlı değil; prob çalıştırılmadı.");
-  process.exit(1);
-}
+const CHAT_TIMEOUT_MS = 10_000;
 
 function fail(message) {
   console.log(`ERROR: ${message}`);
+  process.exit(1);
+}
+
+function parseSamples(raw) {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || !Number.isInteger(value)) {
+    fail(`TAPAGENT_SAMPLES tam sayı olmalı (1-10 arası): '${raw}'`);
+  }
+  return Math.max(1, Math.min(10, value));
+}
+
+const SAMPLES = parseSamples(process.env.TAPAGENT_SAMPLES || "3");
+
+if (!API_KEY) {
+  console.log("ERROR: TAPAGENT_API_KEY ortam değişkeni tanımlı değil; prob çalıştırılmadı.");
   process.exit(1);
 }
 
@@ -60,53 +70,61 @@ async function chatProbe() {
     enable_thinking: false
   };
   const started = performance.now();
-  const response = await fetch(CHAT_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${API_KEY}`
-    },
-    body: JSON.stringify(body)
-  });
-  if (!response.ok || !response.body) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`chat HTTP ${response.status}: ${text.slice(0, 200)}`);
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let firstTokenAt = null;
-  let toolName = "";
-  let sawDone = false;
-  while (!sawDone) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let index;
-    while ((index = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, index).trim();
-      buffer = buffer.slice(index + 1);
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (payload === "[DONE]") { sawDone = true; break; }
-      let json;
-      try { json = JSON.parse(payload); } catch { continue; }
-      if (json.error) throw new Error(`chat akış hatası: ${json.error.message || JSON.stringify(json.error)}`);
-      const choice = json.choices && json.choices[0];
-      const delta = choice && choice.delta;
-      if (delta && ((delta.content && delta.content.length) || (delta.tool_calls && delta.tool_calls.length))) {
-        if (firstTokenAt === null) firstTokenAt = performance.now();
-        if (delta.tool_calls) {
-          for (const call of delta.tool_calls) {
-            if (call.function && call.function.name) toolName += call.function.name;
+  try {
+    const response = await fetch(CHAT_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${API_KEY}`
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(CHAT_TIMEOUT_MS)
+    });
+    if (!response.ok || !response.body) {
+      const text = await response.text().catch(() => "");
+      throw new Error(`chat HTTP ${response.status}: ${text.slice(0, 200)}`);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let firstTokenAt = null;
+    let toolName = "";
+    let sawDone = false;
+    while (!sawDone) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let index;
+      while ((index = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (payload === "[DONE]") { sawDone = true; break; }
+        let json;
+        try { json = JSON.parse(payload); } catch { continue; }
+        if (json.error) throw new Error(`chat akış hatası: ${json.error.message || JSON.stringify(json.error)}`);
+        const choice = json.choices && json.choices[0];
+        const delta = choice && choice.delta;
+        if (delta && ((delta.content && delta.content.length) || (delta.tool_calls && delta.tool_calls.length))) {
+          if (firstTokenAt === null) firstTokenAt = performance.now();
+          if (delta.tool_calls) {
+            for (const call of delta.tool_calls) {
+              if (call.function && call.function.name) toolName += call.function.name;
+            }
           }
         }
       }
     }
+    const ended = performance.now();
+    if (firstTokenAt === null) throw new Error("chat akışında içerik/araç parçası gelmedi");
+    return { ttft: Math.round(firstTokenAt - started), total: Math.round(ended - started), toolName: toolName || "(yok)" };
+  } catch (error) {
+    if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new Error(`chat ${CHAT_TIMEOUT_MS} ms içinde yanıt vermedi: ${CHAT_URL}`);
+    }
+    throw error;
   }
-  const ended = performance.now();
-  if (firstTokenAt === null) throw new Error("chat akışında içerik/araç parçası gelmedi");
-  return { ttft: Math.round(firstTokenAt - started), total: Math.round(ended - started), toolName: toolName || "(yok)" };
 }
 
 function tonePcm(ms) {
@@ -122,15 +140,25 @@ function tonePcm(ms) {
 
 let pcmSource;
 if (process.env.TAPAGENT_PCM) {
-  const fs = await import("node:fs");
-  pcmSource = fs.readFileSync(process.env.TAPAGENT_PCM);
+  try {
+    const fs = await import("node:fs");
+    pcmSource = fs.readFileSync(process.env.TAPAGENT_PCM);
+  } catch (error) {
+    fail(`TAPAGENT_PCM dosyası okunamadı (${process.env.TAPAGENT_PCM}): ${error.message}`);
+  }
 } else {
   pcmSource = tonePcm(700);
 }
 
+function realtimeUrl() {
+  const parsed = new URL(REALTIME_URL);
+  parsed.searchParams.set("model", REALTIME_MODEL);
+  return parsed.toString();
+}
+
 function realtimeProbe() {
+  const url = realtimeUrl();
   return new Promise((resolve, reject) => {
-    const url = `${REALTIME_URL}?model=${encodeURIComponent(REALTIME_MODEL)}`;
     const started = performance.now();
     let openedAt = null;
     let commitAt = null;
@@ -178,7 +206,7 @@ function realtimeProbe() {
           ready: Math.round(commitAt - started),
           transcript: Math.round(performance.now() - commitAt),
           event: json.type.split(".").pop(),
-          text: json.transcript || json.error?.message || ""
+          text: String(json.transcript || json.error?.message || "")
         });
       }
     });

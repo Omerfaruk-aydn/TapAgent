@@ -255,6 +255,24 @@ test("chat HTTP hatasında ERROR verip 1 ile çıkar", async (t) => {
   assert.match(result.stdout, /^ERROR: chat HTTP 401/m);
 });
 
+test("okunamayan TAPAGENT_PCM dosyasında açıklayıcı ERROR verip 1 ile çıkar", async () => {
+  const result = await runProbe({
+    TAPAGENT_API_KEY: "test-key",
+    TAPAGENT_SAMPLES: "1",
+    TAPAGENT_PCM: path.join(path.dirname(PROBE), "no-such-file.pcm")
+  });
+  assert.equal(result.status, 1, `stdout=${result.stdout}`);
+  assert.match(result.stdout, /^ERROR: TAPAGENT_PCM dosyası okunamadı/m);
+  assert.equal(result.stderr.trim(), "", `beklenmeyen stderr: ${result.stderr}`);
+});
+
+test("geçersiz TAPAGENT_SAMPLES değerinde açıklayıcı ERROR verip 1 ile çıkar", async () => {
+  const result = await runProbe({ TAPAGENT_API_KEY: "test-key", TAPAGENT_SAMPLES: "abc" });
+  assert.equal(result.status, 1, `stdout=${result.stdout}`);
+  assert.match(result.stdout, /^ERROR: TAPAGENT_SAMPLES tam sayı olmalı/m);
+  assert.equal(result.stderr.trim(), "", `beklenmeyen stderr: ${result.stderr}`);
+});
+
 test("realtime hata olayında ERROR verip 1 ile çıkar", async (t) => {
   const stub = await startStub({ wsError: "invalid_api_key" });
   t.after(() => stub.close());
