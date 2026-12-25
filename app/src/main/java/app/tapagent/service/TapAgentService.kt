@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import app.tapagent.R
 import app.tapagent.access.AccessibilityScreenController
+import app.tapagent.actions.AndroidDeviceActions
 import app.tapagent.actions.DeviceActions
 import app.tapagent.agent.CustomCommandMatcher
 import app.tapagent.agent.LatencyTrace
@@ -64,7 +65,7 @@ class TapAgentService : Service() {
         super.onCreate()
         store = SettingsStore(this)
         notifier = Notifier(this)
-        actions = DeviceActions(this)
+        actions = AndroidDeviceActions(this)
         isRunning = true
     }
 

@@ -8,20 +8,33 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.telecom.TelecomManager
 
-/** Ekran gerektirmeyen cihaz eylemleri: uygulama/adres açma, arama cevaplama, titreşim. */
-class DeviceActions(private val context: Context) {
-    fun openApp(label: String): String {
+/** Ekran gerektirmeyen cihaz eylemleri sözleşmesi; ToolExecutor bu arayüze bağımlıdır, testlerde sahtelenebilir. */
+interface DeviceActions {
+    fun openApp(label: String): String
+    fun openUrl(url: String): String
+    fun answerCall(): String
+    fun vibrate(pattern: LongArray)
+
+    companion object {
+        fun escape(s: String): String =
+            s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+    }
+}
+
+/** Android Context üzerinden gerçek cihaz eylemleri: uygulama/adres açma, arama cevaplama, titreşim. */
+class AndroidDeviceActions(private val context: Context) : DeviceActions {
+    override fun openApp(label: String): String {
         val catalog = AppCatalog(context)
         val app = AppNameMatcher.best(label, catalog.installed())
-            ?: return """{"ok":false,"error":"'${escape(label)}' adında yüklü uygulama bulunamadı. Farklı bir ad dene ya da see_screen ile ekranı gör."}"""
+            ?: return """{"ok":false,"error":"'${DeviceActions.escape(label)}' adında yüklü uygulama bulunamadı. Farklı bir ad dene ya da see_screen ile ekranı gör."}"""
         return if (catalog.launch(app.packageName)) {
-            """{"ok":true,"opened":"${escape(app.label)}"}"""
+            """{"ok":true,"opened":"${DeviceActions.escape(app.label)}"}"""
         } else {
-            """{"ok":false,"error":"${escape(app.label)} başlatılamadı"}"""
+            """{"ok":false,"error":"${DeviceActions.escape(app.label)} başlatılamadı"}"""
         }
     }
 
-    fun openUrl(url: String): String {
+    override fun openUrl(url: String): String {
         val trimmed = url.trim()
         if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
             return """{"ok":false,"error":"Adres http:// ya da https:// ile başlamalı"}"""
@@ -29,14 +42,14 @@ class DeviceActions(private val context: Context) {
         return try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-            """{"ok":true,"opened":"${escape(trimmed)}"}"""
+            """{"ok":true,"opened":"${DeviceActions.escape(trimmed)}"}"""
         } catch (t: Throwable) {
-            """{"ok":false,"error":"Adres açılamadı: ${escape(t.message ?: "tarayıcı yok")}"}"""
+            """{"ok":false,"error":"Adres açılamadı: ${DeviceActions.escape(t.message ?: "tarayıcı yok")}"}"""
         }
     }
 
     @Suppress("DEPRECATION")
-    fun answerCall(): String {
+    override fun answerCall(): String {
         val telecom = context.getSystemService(TelecomManager::class.java)
             ?: return """{"ok":false,"error":"Telecom servisi yok"}"""
         val inCall = try {
@@ -51,20 +64,15 @@ class DeviceActions(private val context: Context) {
         } catch (t: SecurityException) {
             """{"ok":false,"error":"Arama cevaplama izni yok (ANSWER_PHONE_CALLS)"}"""
         } catch (t: Throwable) {
-            """{"ok":false,"error":"Arama cevaplanamadı: ${escape(t.message ?: "bilinmeyen")}"}"""
+            """{"ok":false,"error":"Arama cevaplanamadı: ${DeviceActions.escape(t.message ?: "bilinmeyen")}"}"""
         }
     }
 
-    fun vibrate(pattern: LongArray) {
+    override fun vibrate(pattern: LongArray) {
         try {
             val vibrator: Vibrator? = context.getSystemService(VibratorManager::class.java)?.defaultVibrator
             vibrator?.vibrate(VibrationEffect.createWaveform(pattern, -1))
         } catch (_: Throwable) {
         }
-    }
-
-    companion object {
-        fun escape(s: String): String =
-            s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
     }
 }
