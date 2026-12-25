@@ -81,7 +81,17 @@ TAPAGENT_API_KEY=... node tools/latency_probe.mjs
 
 Ortam değişkenleri: `TAPAGENT_API_KEY` (zorunlu); `TAPAGENT_CHAT_MODEL` (varsayılan `deepseek-v4.1-flash`); `TAPAGENT_REALTIME_MODEL` (varsayılan `qwen-audio-3.0-realtime-plus`); `TAPAGENT_CHAT_URL`, `TAPAGENT_REALTIME_URL` (uç noktayı değiştirmek için); `TAPAGENT_SAMPLES` (varsayılan 3, 1-10 arası); `TAPAGENT_PCM` (ham 16 kHz mono s16le dosyası; verilmezse 700 ms'lik ton üretilir).
 
-Hedef: uyanıştan eyleme ~1.0-1.4 s. Bu hedef ölçüm sonuçlarına bağlıdır; anahtar olmadan prob çalışmaz.
+Hedef: uyanıştan eyleme ~1.0-1.4 s. Bu hedef ölçüm sonuçlarına bağlıdır; anahtar olmadan prob çalışmaz. Probun anahtarsız sözleşme testleri: `node --test tools/latency_probe.test.mjs` (gerçek uç noktaya istek atmaz; `TAPAGENT_CHAT_URL` ve `TAPAGENT_REALTIME_URL` ile sahte yerel chat SSE + realtime WebSocket sunucularına yönlendirir).
+
+### Doğrulama
+
+```sh
+node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata + sahte yerel sunucularla anahtarlı ölçüm
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.0 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.1.0: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+```
+
+`tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
 
 ## Sürüm 0.1.0
 
