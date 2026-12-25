@@ -22,16 +22,16 @@ class ToolExecutor(
     suspend fun execute(name: String, args: JSONObject): ToolOutcome = when (name) {
         AgentTools.OPEN_APP -> {
             val detail = actions.openApp(args.optString("label").trim())
-            val ok = JSONObject(detail).optBoolean("ok", false)
+            val ok = detailOk(detail)
             ToolOutcome(ok, detail, captureAfter = ok)
         }
         AgentTools.ANSWER_CALL -> {
             val detail = actions.answerCall()
-            ToolOutcome(JSONObject(detail).optBoolean("ok", false), detail)
+            ToolOutcome(detailOk(detail), detail)
         }
         AgentTools.OPEN_URL -> {
             val detail = actions.openUrl(args.optString("url"))
-            ToolOutcome(JSONObject(detail).optBoolean("ok", false), detail)
+            ToolOutcome(detailOk(detail), detail)
         }
         AgentTools.SEE_SCREEN -> {
             val shot = screen.screenshot()
@@ -42,25 +42,26 @@ class ToolExecutor(
             }
         }
         AgentTools.TAP -> {
-            val x = args.optDouble("x", Double.NaN)
-            val y = args.optDouble("y", Double.NaN)
+            val x = coord(args.optDouble("x", Double.NaN))
+            val y = coord(args.optDouble("y", Double.NaN))
             if (!screen.isAvailable) ToolOutcome(false, NO_ACCESSIBILITY)
-            else if (x.isNaN() || y.isNaN()) ToolOutcome(false, """{"ok":false,"error":"x ve y sayı olarak gerekli"}""")
-            else {
-                val ok = screen.tap(x.toFloat(), y.toFloat())
+            else if (x == null || y == null) {
+                ToolOutcome(false, """{"ok":false,"error":"x ve y sayı olarak gerekli (0 veya daha büyük, sonlu)"}""")
+            } else {
+                val ok = screen.tap(x, y)
                 ToolOutcome(ok, if (ok) """{"ok":true}""" else """{"ok":false,"error":"Dokunma uygulanamadı"}""", captureAfter = ok)
             }
         }
         AgentTools.SWIPE -> {
-            val x1 = args.optDouble("x1", Double.NaN)
-            val y1 = args.optDouble("y1", Double.NaN)
-            val x2 = args.optDouble("x2", Double.NaN)
-            val y2 = args.optDouble("y2", Double.NaN)
+            val x1 = coord(args.optDouble("x1", Double.NaN))
+            val y1 = coord(args.optDouble("y1", Double.NaN))
+            val x2 = coord(args.optDouble("x2", Double.NaN))
+            val y2 = coord(args.optDouble("y2", Double.NaN))
             if (!screen.isAvailable) ToolOutcome(false, NO_ACCESSIBILITY)
-            else if (x1.isNaN() || y1.isNaN() || x2.isNaN() || y2.isNaN()) {
-                ToolOutcome(false, """{"ok":false,"error":"x1, y1, x2, y2 sayı olarak gerekli"}""")
+            else if (x1 == null || y1 == null || x2 == null || y2 == null) {
+                ToolOutcome(false, """{"ok":false,"error":"x1, y1, x2, y2 sayı olarak gerekli (0 veya daha büyük, sonlu)"}""")
             } else {
-                val ok = screen.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), args.optLong("duration_ms", 300L))
+                val ok = screen.swipe(x1, y1, x2, y2, args.optLong("duration_ms", 300L))
                 ToolOutcome(ok, if (ok) """{"ok":true}""" else """{"ok":false,"error":"Kaydırma uygulanamadı"}""", captureAfter = ok)
             }
         }
@@ -93,5 +94,19 @@ class ToolExecutor(
     companion object {
         private const val NO_ACCESSIBILITY =
             """{"ok":false,"error":"Erişilebilirlik servisi kapalı. Ayarlar > Erişilebilirlik > TapAgent Ekran Kontrolü'nü aç."}"""
+
+        /** Sonlu ve negatif olmayan koordinatı Float'a çevirir; aksi halde null. */
+        private fun coord(value: Double): Float? {
+            if (!value.isFinite() || value < 0.0) return null
+            val f = value.toFloat()
+            return if (f.isFinite()) f else null
+        }
+
+        /** Cihaz eylemlerinin JSON ayrıntısındaki "ok" alanını güvenli okur; bozuk gövde başarısızlıktır. */
+        private fun detailOk(detail: String): Boolean = try {
+            JSONObject(detail).optBoolean("ok", false)
+        } catch (t: Throwable) {
+            false
+        }
     }
 }

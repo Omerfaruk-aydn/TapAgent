@@ -16,8 +16,18 @@ interface DeviceActions {
     fun vibrate(pattern: LongArray)
 
     companion object {
-        fun escape(s: String): String =
-            s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+        /** JSON dizesi içine gömülecek metni kaçırır; kontrol karakterleri boşluğa ya da \uXXXX'e çevrilir. */
+        fun escape(s: String): String = buildString(s.length) {
+            for (ch in s) {
+                when {
+                    ch == '\\' -> append("\\\\")
+                    ch == '"' -> append("\\\"")
+                    ch == '\n' || ch == '\r' || ch == '\t' -> append(' ')
+                    ch.code < 0x20 -> append("\\u").append(ch.code.toString(16).padStart(4, '0'))
+                    else -> append(ch)
+                }
+            }
+        }
     }
 }
 

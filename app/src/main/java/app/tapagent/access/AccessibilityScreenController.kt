@@ -87,23 +87,34 @@ class AccessibilityScreenController : ScreenController {
 
     override suspend fun tap(x: Float, y: Float): Boolean {
         val svc = service ?: return false
-        val path = Path().apply { moveTo(x, y) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
-            .build()
+        if (!x.isFinite() || !y.isFinite() || x < 0f || y < 0f) return false
+        val gesture = try {
+            val path = Path().apply { moveTo(x, y) }
+            GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+                .build()
+        } catch (t: Throwable) {
+            return false
+        }
         return dispatch(svc, gesture)
     }
 
     override suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
         val svc = service ?: return false
-        val path = Path().apply {
-            moveTo(x1, y1)
-            lineTo(x2, y2)
-        }
+        if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return false
+        if (x1 < 0f || y1 < 0f || x2 < 0f || y2 < 0f) return false
         val duration = durationMs.coerceIn(50, 3000)
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
-            .build()
+        val gesture = try {
+            val path = Path().apply {
+                moveTo(x1, y1)
+                lineTo(x2, y2)
+            }
+            GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
+                .build()
+        } catch (t: Throwable) {
+            return false
+        }
         return dispatch(svc, gesture)
     }
 

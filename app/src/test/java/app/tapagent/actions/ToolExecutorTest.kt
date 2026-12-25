@@ -253,6 +253,35 @@ class ToolExecutorTest {
         assertEquals(listOf(5000L, 0L, 500L), slept)
     }
 
+    @Test fun tapAndSwipeRejectNegativeAndOverflowCoordinates() = runBlocking<Unit> {
+        val screen = FakeScreen()
+        val executor = ToolExecutor(FakeActions(), screen)
+        val negativeTap = executor.execute(AgentTools.TAP, args("x" to -1, "y" to 10))
+        assertFalse(negativeTap.ok)
+        assertTrue(negativeTap.detail.contains("x ve y sayı olarak gerekli"))
+        val overflowTap = executor.execute(AgentTools.TAP, args("x" to 1e300, "y" to 10))
+        assertFalse(overflowTap.ok)
+        assertTrue(overflowTap.detail.contains("x ve y sayı olarak gerekli"))
+        val negativeSwipe = executor.execute(AgentTools.SWIPE, args("x1" to 1, "y1" to 2, "x2" to -3, "y2" to 4))
+        assertFalse(negativeSwipe.ok)
+        assertTrue(negativeSwipe.detail.contains("x1, y1, x2, y2 sayı olarak gerekli"))
+        val overflowSwipe = executor.execute(AgentTools.SWIPE, args("x1" to 1, "y1" to 2, "x2" to 3, "y2" to 1e300))
+        assertFalse(overflowSwipe.ok)
+        assertTrue(overflowSwipe.detail.contains("x1, y1, x2, y2 sayı olarak gerekli"))
+        assertTrue(screen.taps.isEmpty())
+        assertTrue(screen.swipes.isEmpty())
+    }
+
+    @Test fun malformedDeviceActionDetailIsReportedAsFailureNotCrash() = runBlocking<Unit> {
+        val actions = FakeActions(openAppReply = "not json", answerCallReply = "{", openUrlReply = "")
+        val executor = ToolExecutor(actions, FakeScreen())
+        val app = executor.execute(AgentTools.OPEN_APP, args("label" to "X"))
+        assertFalse(app.ok)
+        assertFalse(app.captureAfter)
+        assertFalse(executor.execute(AgentTools.ANSWER_CALL, JSONObject()).ok)
+        assertFalse(executor.execute(AgentTools.OPEN_URL, args("url" to "https://x")).ok)
+    }
+
     @Test fun unknownToolIsRejectedAndEscaped() = runBlocking<Unit> {
         val executor = ToolExecutor(FakeActions(), FakeScreen())
         val out = executor.execute("rm_rf", JSONObject())
