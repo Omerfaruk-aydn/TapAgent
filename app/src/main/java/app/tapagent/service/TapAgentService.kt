@@ -304,7 +304,9 @@ class TapAgentService : Service() {
     }
 
     private fun shutdown() {
+        val wasListening = listening
         listening = false
+        if (wasListening) store.update { it.copy(wakeEnabled = false) }
         commandJob?.cancel()
         commandJob = null
         wakeEngine?.stop()

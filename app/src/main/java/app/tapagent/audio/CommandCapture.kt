@@ -4,6 +4,8 @@ import app.tapagent.data.TapAgentSettings
 import app.tapagent.net.RealtimeAsrClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
@@ -35,6 +37,10 @@ class CommandCapture(
             var elapsed = 0L
             var streaming = false
             while (true) {
+                // İptal edilen komut kaydı hemen bitsin (bloklayan okuma ~100 ms içinde döner).
+                currentCoroutineContext().ensureActive()
+                // Realtime oturumu hata verdiyse transkript beklemek yerine erken başarısız ol.
+                client.lastError?.let { return@withContext Result.Failure(it) }
                 val n = recorder.readChunk(chunk)
                 if (n <= 0) return@withContext Result.Failure("Ses kaydı kesildi")
                 val copy = chunk.copyOf(n)
