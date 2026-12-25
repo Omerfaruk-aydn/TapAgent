@@ -68,11 +68,14 @@ class ToolExecutor(
         AgentTools.TYPE_TEXT -> {
             if (!screen.isAvailable) ToolOutcome(false, NO_ACCESSIBILITY)
             else {
-                val text = args.optString("text")
-                if (text.isBlank()) ToolOutcome(false, """{"ok":false,"error":"text boş olamaz"}""")
-                else {
-                    val ok = screen.typeText(text)
-                    ToolOutcome(ok, if (ok) """{"ok":true}""" else """{"ok":false,"error":"Metin yazılamadı (odakta düzenlenebilir alan yok ya da alan şifreli)"}""", captureAfter = ok)
+                val raw = args.opt("text")
+                when {
+                    raw !is String -> ToolOutcome(false, """{"ok":false,"error":"text dize olarak gerekli"}""")
+                    raw.isBlank() -> ToolOutcome(false, """{"ok":false,"error":"text boş olamaz"}""")
+                    else -> {
+                        val ok = screen.typeText(raw)
+                        ToolOutcome(ok, if (ok) """{"ok":true}""" else """{"ok":false,"error":"Metin yazılamadı (odakta düzenlenebilir alan yok ya da alan şifreli)"}""", captureAfter = ok)
+                    }
                 }
             }
         }
