@@ -1,43 +1,91 @@
 # TapAgent
 
-**Cebindeki yapay zekâ telefon ajanı.** Ekranını görür, senin yerine dokunur, yazar, kaydırır. "Hey Ahmet" de, işini bitirsin.
+**Cebindeki sesli telefon ajanı.** "Hey Ahmet, YouTube'u aç" dersin; telefon seni dinler, komutu anlar, ajan ekranda senin yerine dokunur, yazar, kaydırır.
 
-TapAgent, Android telefonunu doğal dille yöneten açık kaynak bir ajandır. Ekranı Alibaba'nın görüntü dil modeline (Qwen-VL / DashScope) gönderir, modelin planladığı adımları Android erişilebilirlik servisiyle uygular.
+TapAgent, Android 12+ (API 31) telefonlarda çalışan açık kaynak bir ajandır. Uyandırma kelimesi **cihazın kendi konuşma tanımasıyla, model indirmeden** aranır; uyandıktan sonra komut Alibaba Token Plan'ın gerçek zamanlı ses modelinden geçer, kararı `deepseek-v4.1-flash` verir, eylemleri Android erişilebilirlik servisi uygular. Hesap girişi yoktur; tek bir Token Plan API anahtarı yeterlidir.
 
-Hesap girişi yoktur: her şey kendi Alibaba DashScope token planınla çalışır (görü, konuşma tanıma, sesli yanıt).
+## Nasıl çalışır
 
-## Durum
+```
+Mikrofon (sürekli, ön plan servisi)
+  → Uyandırma: Android SpeechRecognizer (on-device, tr-TR, kısmi sonuç)
+      "hey ahmet youtube'u aç"  → uyanır, kalan metin komut olur
+      "hey ahmet"               → uyanır, mikrofon komut kaydına devredilir
+  → Bip + titreşim, bildirim: "Dinliyorum…"
+  → Komut kaydı: 16 kHz mono PCM + enerji VAD (3 parça ön tampon, konuşma bitince keser)
+  → Qwen-Audio-Realtime (Token Plan WebSocket, manuel commit) → komut metni
+  → Yerel özel komut eşleşmesi (API çağrısı yok)
+  → deepseek-v4.1-flash (akış + araç çağrıları, düşünme kapalı) → araçlar
+  → open_app / open_url / answer_call / see_screen / tap / swipe / type_text / press_key / wait / finish
+  → Gecikme izi (wake → kayıt → ilk token → ilk eylem) bildirimde ve ayarlarda
+```
 
-Erken geliştirme aşamasında. Kod, imzalı APK ve sürüm notları bu deponun **Releases** bölümünde yayımlanacak.
+### Araçlar
 
-## Nasıl çalışacak
+| Araç | Ne yapar |
+| --- | --- |
+| `open_app` | Yüklü uygulamayı görünen adına göre açar (`AppCatalog` + bulanık ad eşleşmesi) |
+| `open_url` | `http/https` adresini varsayılan tarayıcıda açar |
+| `answer_call` | Çalan gelen aramayı cevaplar (`ANSWER_PHONE_CALLS` izniyle, `TelecomManager`) |
+| `see_screen` | Erişilebilirlik servisiyle ekran görüntüsü alır (en çok 1024 px, JPEG %70) |
+| `tap`, `swipe` | Erişilebilirlik hareketiyle dokunur / kaydırır |
+| `type_text` | Odaktaki metin alanına yazar |
+| `press_key` | `back`, `home`, `recents` |
+| `wait` | En çok 5000 ms bekler |
+| `finish` | Döngüyü bitirir, kısa özet döner |
 
-1. `MediaProjection` ile ekran karesi alınır, küçültülmüş JPEG'e çevrilir.
-2. Kare, DashScope'un OpenAI-uyumlu sohbet ucuna Qwen-VL modeli + function calling ile gönderilir.
-3. Model araç çağrıları döner: `tap`, `swipe`, `type_text`, `key`, `home`, `wait`, `done`.
-4. Araçlar erişilebilirlik servisiyle uygulanır; şifre alanları, izin/kuracı pencereleri ve güvenilmeyen paketler reddedilir.
-5. Yeni kare alınır, döngü sürer.
-6. **Sesli mod:** Ayarlardan ajana bir isim verilir (ör. "Ahmet"). Telefon arka planda "hey ahmet" ifadesini dinler; duyunca komut DashScope ASR ile yazıya çevrilir ("bana bu videoyu Google'dan araştır") ve ajan ekran bağlamıyla çalışmaya başlar. Tasarım: [`docs/WAKE-WORD.md`](docs/WAKE-WORD.md).
+## Ayarlar
 
-## Sesli asistan ("Hey Ahmet")
+Ayarlar ekranından değiştirilebilenler:
 
-- **Uyandırma kelimesi cihazda aranır** (Vosk, ücretsiz, token harcamaz, 7/24 dinleme için pil dostu). Kullanıcı Ayarlardan istediği ismi yazar.
-- **Uyandıktan sonra her şey Alibaba token planından:** komut → DashScope ASR, ekran + komut → Qwen-VL, istenirse sesli yanıt → Qwen-TTS.
+- **Ajan adı ve ön ek:** uyandırma ifadesi (varsayılan `hey` + `Ahmet`); önizleme "Hey Ahmet".
+- **Token Plan API anahtarı:** Android Keystore'daki AES-GCM anahtarıyla şifrelenip saklanır (düz metin değil).
+- **Modeller ve uç noktalar:** karar modeli (`deepseek-v4.1-flash`), gerçek zamanlı model (`qwen-audio-3.0-realtime-plus`), sohbet tabanı ve WebSocket adresi.
+- **Dinleme:** uyandırma aç/kapa, sadece şarjdayken dinle.
+- **Ekran ajanı:** en çok adım sayısı (1-20, varsayılan 8).
+- **Özel komutlar:** yerelde eşleşen "şunu söyle → uygulamayı/adresi aç" kuralları; eklenip silinebilir, API harcamaz.
 
-## Yol haritası
+## İzinler ve cihaz kısıtları
 
-- [ ] Giriş (ChatGPT) ve WebRTC/sinyalleşme katmanını kaldırmak
-- [ ] API anahtarı ve model ayarları ekranı (anahtar Android Keystore'da saklanır)
-- [ ] Uygulama içi ajan döngüsü: DashScope istemcisi + araç şeması
-- [ ] Marka: TapAgent adı, ikon, paket adı
-- [ ] Uyandırma kelimesi: Ayarlardan ajan adı ("Hey Ahmet"), arka planda dinleme, DashScope ASR, ajanı başlatma ([tasarım](docs/WAKE-WORD.md))
-- [ ] Sesli yanıt: Qwen-TTS (isteğe bağlı)
-- [ ] İmzalı APK ve GitHub Releases ile sürüm yayını (APK + SHA-256 + sürüm notları)
+- `RECORD_AUDIO`, `POST_NOTIFICATIONS` (Android 13+), `ANSWER_PHONE_CALLS` (isteğe bağlı), `INTERNET`, `FOREGROUND_SERVICE_MICROPHONE`.
+- Ekran eylemleri için **TapAgent Controls** erişilebilirlik servisi açılmalıdır.
+- Uyandırma ön plan servisindedir; Android 12+ arka planda mikrofon başlatmayı kısıtlar, servis uygulama ön plandayken başlatılır.
+- Xiaomi/Huawei/Samsung gibi üreticiler arka plan servisini kısabilir; pil optimizasyonu kapatma adımları ayarlar ekranında anlatılır.
+- Kullanılan sistem konuşma tanıma servisinde Türkçe çevrimdışı tanıma olmalıdır; yoksa uygulama "Türkçe çevrimdışı tanıma yok" durumunu gösterir.
 
-## Sürümler
+## Gizlilik
 
-Her sürümde imzalı `tapagent.apk`, `tapagent.apk.sha256` ve sürüm notları Releases bölümünde olacak. Sürüm numarası `app/build.gradle.kts` içindeki `versionCode` / `versionName` üzerinden yürür.
+- Uyandırmadan önceki ses yalnızca sistem tanıma servisinde işlenir; uygulama ses kaydetmez, diske yazmaz, dışarı göndermez.
+- Uyandıktan sonra yalnızca komut kaydı Token Plan'a gider; ses dosyası saklanmaz.
+- API anahtarı Android Keystore ile şifrelenir; loglara yazılmaz.
+
+## Geliştirme
+
+Gereksinimler: JDK 17, Android SDK 35, Gradle 8.11.1 (depoda wrapper var). `JAVA_HOME` ve `ANDROID_HOME` tanımlı olmalı.
+
+```sh
+./gradlew testDebugUnitTest          # birim testleri (saf mantık katmanı)
+./gradlew assembleDebug              # app/build/outputs/apk/debug/app-debug.apk
+./gradlew lintDebug                  # statik kontroller
+```
+
+Release imzalama ortam değişkenleriyle yapılır (`TAPAGENT_KEYSTORE`, `TAPAGENT_KEYSTORE_PASSWORD`, `TAPAGENT_KEY_ALIAS`, `TAPAGENT_KEY_PASSWORD`); keystore ve şifreler depoya girmez.
+
+### Gecikme ölçümü
+
+`tools/latency_probe.mjs`, Token Plan'a gerçek istek atıp sohbet modelinin ilk token (TTFT) ve toplam süresini, gerçek zamanlı modelin oturum açılış ve commit→transkript süresini ölçer:
+
+```sh
+TAPAGENT_API_KEY=... node tools/latency_probe.mjs
+```
+
+Hedef: uyanıştan eyleme ~1.0-1.4 s. Bu hedef ölçüm sonuçlarına bağlıdır; anahtar olmadan prob çalışmaz.
+
+## Sürüm 0.1.0
+
+- Sesli uyandırma (sistem tanıması, model gömülü değil), Token Plan realtime komut tanıma, `deepseek-v4.1-flash` karar ve ekran ajanı, özel komutlar, ayarlar, gecikme izi.
+- Henüz yok: sesli yanıt (TTS), wake sonrası konuşmayı bölerek canlı transkript, çoklu dil.
 
 ## Lisans ve atıf
 
-TapAgent, MIT lisanslı [fundotinc/joyride](https://github.com/fundotinc/joyride) projesinden türetilmiştir (OpenAI Skydive protokolünün deneysel Android portu). Upstream telif hakkı ve MIT lisans metni korunacaktır. OpenAI, ChatGPT, Skydive veya Joyride ile bağlantılı değildir; bu adlar ve logolar kullanılmaz.
+MIT lisanslı [fundotinc/joyride](https://github.com/fundotinc/joyride) projesinden (OpenAI Skydive'in deneysel Android portu) esinlenilmiş ve mimari yaklaşımından yararlanılmıştır; upstream telif ve MIT lisans metni `LICENSE` dosyasında korunur. OpenAI, ChatGPT, Skydive, Joyride, Alibaba veya Qwen ile bağlantılı değildir; bu adlar ve logolar marka olarak kullanılmaz.

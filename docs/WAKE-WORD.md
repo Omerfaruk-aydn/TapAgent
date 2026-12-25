@@ -1,83 +1,67 @@
-# Uyandırma kelimesi ("Hey Ahmet") — tasarım
+# Uyandırma kelimesi ("Hey <isim>") — tasarım ve uygulama
 
-Hedef: Kullanıcı Ayarlardan ajana bir isim verir (ör. "Ahmet"). Telefon kilitliyken ya da başka uygulamadayken TapAgent arka planda "hey ahmet" ifadesini dinler. Duyunca kısa bir geri bildirim verir, ardından komutu kaydeder ("bana bu videoyu Google'dan araştır") ve ajanı çalıştırır. Uyandırma kelimesi duyulmadan hiçbir ses işlenmez, saklanmaz ve dışarı gönderilmez.
+Kullanıcı Ayarlardan ajana bir isim verir (varsayılan "Ahmet", ön ek "hey"). Telefon kilitliyken ya da başka uygulamadayken TapAgent ön plan servisinde "hey ahmet" ifadesini dinler. Duyunca bip + titreşim ile geri bildirim verir, komutu kaydeder ve ajanı çalıştırır.
 
-## İlke: uyandırma cihazda, gerisi Alibaba token planında
+## Kararlar
 
-- **Uyandırma (KWS) telefondadır**: Vosk + küçük Türkçe model (35 MB, Apache-2.0). 7/24 dinleme olduğu için bulut ASR'ına sürekli ses akıtmak token planını ve pili eritir; bu yüzden kabul etmiyoruz.
-- **Uyandıktan sonra her şey DashScope (Alibaba token planı)**: komut → ASR, ekran + komut → Qwen-VL, sesli yanıt → Qwen-TTS.
-- Google/OpenAI/başka sağlayıcı yok; tek anahtar DashScope API anahtarı (Android Keystore'da).
+- **Vosk kaldırıldı.** APK'ya model gömülmez, 35 MB indirme ve ek bakım yoktur.
+- **Uyandırma:** Android'in kendi çevrimdışı konuşma tanıması (`SpeechRecognizer.createOnDeviceSpeechRecognizer`, `EXTRA_PREFER_OFFLINE`, tr-TR, kısmi sonuçlar). Model zaten işletim sisteminin tanıma servisindedir; uygulama yalnızca sürekli tanıma oturumlarını yönetir ve metni kendi eşleştiricisinden geçirir.
+- **Uyandıktan sonra ASR:** Qwen-Audio-Realtime (`qwen-audio-3.0-realtime-plus`) Token Plan WebSocket üzerinden. Çıktı yalnızca metindir; VAD kapalıdır, kaydı uygulamanın enerji VAD'ı keser ve commit atar.
+- **Karar:** `deepseek-v4.1-flash`, akışlı, `enable_thinking: false`, araç çağrılarıyla. İlk dikey dilimde uyandırma sonrası tek ses modeli bütçeyi korumak için sessiz modda çalışır; sesli yanıt (TTS) sonraki sürümdedir.
+- **Uçlar:** `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` (sohbet), `wss://token-plan.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime` (ses). Ayarlardan değiştirilebilir.
+- **Gecikme hedefi:** uyanıştan ilk eyleme ~1.0-1.4 s. `tools/latency_probe.mjs` ile gerçek TTFT/RTT ölçülür; hedef ölçüme bağlıdır.
 
 ## Akış
 
 ```
-Mikrofon (16 kHz mono PCM, halka tampon)
-  → KWS (cihazda): "hey <isim>" aranıyor
-  → Eşik aşıldı: bip + titreşim, "Dinliyorum…"
-  → Komut kaydı: VAD konuşma bitince ya da en çok 10 sn sonra keser
-  → DashScope ASR: metin ("bana bu videoyu google'dan araştır")
-  → Ajan: ekran karesi + komut → Qwen-VL → araç çağrıları → erişilebilirlik servisi
-  → (isteğe bağlı) Qwen-TTS ile sesli özet
+Mikrofon (sürekli, ön plan servisi "microphone")
+  → Sistem konuşma tanıması (on-device, tr-TR, partial results)
+  → WakePhraseMatcher + WakeGate
+      "hey ahmet youtube'u aç" → COMMAND("youtube'u aç")   (kısmi sonuçlar + sessizlik / final)
+      "hey ahmet"              → CAPTURE                    (duraklama / final, kalan yok)
+  → Bip + titreşim, bildirim "Dinliyorum…"
+  → CAPTURE: PcmRecorder 16 kHz mono → EnergyVad (3 parça ön tampon) → RealtimeAsrClient
+      session.update → session.updated → input_audio_buffer.append* → commit
+      → conversation.item.input_audio_transcription.completed { transcript }
+  → Özel komut eşleşmesi (yerel) → değilse deepseek-v4.1-flash → araçlar
+  → Erişilebilirlik servisi eylemleri → sonuç özeti → dinlemeye dön
 ```
-
-"bu video / bu konu / bu ekran" gibi gösterimler wake anındaki ekran karesiyle eşleşir; komutla birlikte ekran karesi de modele gönderilir.
 
 ## Bileşenler
 
-1. **WakeWordService** — `foregroundServiceType="microphone"` ön plan servisi. Kalıcı bildirim: "TapAgent dinliyor: Hey Ahmet" + "Duraklat".
-2. **KWS motoru (cihazda uyandırma):**
-
-| Seçenek | Artı | Eksi | Karar |
-| --- | --- | --- | --- |
-| Vosk + `vosk-model-small-tr-0.3` (35 MB, Apache-2.0) | Kullanıcının yazdığı isim sözlük/gramer ile verilir, eğitim gerekmez, ücretsiz | Sürekli dinlemede pil ölçülmeli; nadir isimler model sözlüğünde olmayabilir | **v0.2 için seçildi** |
-| openWakeWord / microWakeWord (Apache-2.0) | Çok düşük pil, uçta çalışır | Her isim için ayrı model eğitimi (TTS ile sentetik veri) | v0.4: popüler isimler için ön eğitimli modeller |
-| Android SpeechRecognizer | Ek model yok | Sürekli arka plan dinleme için uygun değil | yalnızca yedek |
-| Bulut streaming ASR (DashScope realtime) | Ek model yok | 7/24 ses akışı token planını sürekli harcar, internet gerekir | reddedildi |
-
-3. **Komut ASR'ı (DashScope):** kayıtlı komut dosyası DashScope ASR modeline gönderilir; model kimliği (`qwen3-asr-flash` / realtime ASR ailesi) uygulama sırasında DashScope model listesinden doğrulanır. Ağ yoksa isteğe bağlı çevrimdışı Vosk ASR yedeği.
-4. **VAD:** konuşma bitişini algılar, kaydı erken kapatır (Silero VAD ya da enerji eşiği).
-5. **Ajan köprüsü:** tanınan metin + ekran karesi mevcut ajan döngüsüne tek komut olarak girer.
-6. **TTS (isteğe bağlı):** Qwen-TTS/CosyVoice ile "Tamam, araştırıyorum" gibi kısa sesli yanıt.
+| Sınıf | Görev |
+| --- | --- |
+| `wake/WakePhrase.kt` | Türkçe normalizasyon (İ/I, aksan, noktalama), ön ek + isim eşleşmesi, küçük yazım hatası toleransı (Levenshtein), kalan komutu ayırma |
+| `wake/WakeGate.kt` | Kısmi/final sonuçlardan COMMAND / CAPTURE / WAIT kararı; 1200 ms sessizlik ve 1500 ms duraklama eşikleri |
+| `wake/SpeechWakeEngine.kt` | `createOnDeviceSpeechRecognizer`, kısmi sonuç, hata sonrası artan gecikmeyle yeniden başlatma, durum bildirimi |
+| `audio/PcmRecorder.kt`, `EnergyVad.kt`, `CommandCapture.kt` | Komut kaydı, konuşma başı/sonu, realtime oturumuna akış ve commit |
+| `net/RealtimeAsrClient.kt`, `RealtimeProtocol.kt` | Token Plan WebSocket oturumu, olay ayrıştırma, 8 s transkript bekleme |
+| `net/DecisionClient.kt`, `DecisionProtocol.kt` | SSE akışı, araç çağrısı birleştirme, ilk token işareti |
+| `agent/TapAgent.kt`, `AgentTools.kt`, `CustomCommandMatcher.kt` | Model döngüsü, araç şeması, özel komutlar, `LatencyTrace` |
 
 ## Ayarlar
 
-- **Ajan adı:** serbest metin, 1-2 kelime (ör. "Ahmet"). Önizleme: "Hey Ahmet".
-- **Ön ek:** varsayılan "hey"; istenirse "ok", "ey" ya da tam ifade değiştirilebilir.
-- Uyandırma kelimesi aç/kapa, hassasiyet, "sadece şarjdayken dinle", "ekran kapalıyken dinle", bankacılık/ödeme uygulamalarında otomatik duraklat.
-- **Test et:** "Hey Ahmet de" → algılanınca "Duyduk!" geri bildirimi.
+- **Ajan adı** (serbest metin) ve **ön ek** (varsayılan "hey"; boşsa yalnızca ad).
+- **Uyandırma aç/kapa**, **sadece şarjdayken dinle**.
+- **API anahtarı** (Android Keystore, AES-GCM), **modeller**, **uç noktalar**, **en çok ekran adımı**.
 
 ## İzinler ve Android kısıtları
 
-- `RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS` (Android 13+), `INTERNET` (DashScope).
-- Android 10+ arka planda mikrofon erişimini kısıtlar; dinleme ön plan servisindedir.
-- Android 14+ mikrofon tipi ön plan servisi uygulama ön plandayken başlatılmalıdır; başlatıldıktan sonra arka planda sürer.
-- Xiaomi/Huawei/Samsung arka plan servisini kısabilir; uygulama "otomatik başlatma / pil optimizasyonu kapatma" adımlarını gösterir.
-- Mikrofon göstergesi sistemdedir; dinleme durumu bildirimde her zaman görünür.
+- `RECORD_AUDIO`, `POST_NOTIFICATIONS` (Android 13+), `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `INTERNET`, `ANSWER_PHONE_CALLS`.
+- Android 12+ arka plan mikrofon başlatmayı kısıtlar: servis uygulama ön plandayken başlatılır, sonra arka planda sürer. Bildirimden "Duraklat" ile durdurulur.
+- Üretici pil kısıtları (Xiaomi/Huawei/Samsung) için ayarlarda yönlendirme vardır.
+- Sistem tanıma servisi Türkçe çevrimdışı desteklemiyorsa motor `STATE_LANGUAGE` / `STATE_UNAVAILABLE` bildirir; uygulama sessizce başarısız olmaz.
 
 ## Gizlilik
 
-- Wake öncesi ses yalnızca halka tamponda tutulur, atılır; cihazdan çıkmaz, diske yazılmaz.
-- Wake sonrası yalnızca komut kaydı DashScope ASR'a gider; ses dosyası cihazda saklanmaz.
-- "Duraklat" bildirimden tek dokunuşla dinlemeyi durdurur; ana anahtar kapalıyken servis hiç başlamaz.
+- Uyandırma öncesi ses kaydedilmez, diske yazılmaz, ağa çıkmaz; sistem tanıma servisi cihaz içinde çalışır (`EXTRA_PREFER_OFFLINE`).
+- Uyandırma sonrası yalnızca komut kaydı Token Plan'a gider; dosya saklanmaz.
+- API anahtarı Android Keystore'daki cihaza özgü anahtarla şifrelenir; bildirim ve loglarda görünmez.
 
-## Yol haritası
+## Ölçülecekler ve açık riskler
 
-- **v0.2:** Ayarlar ekranı + WakeWordService + Vosk KWS + DashScope ASR + ajanı tetikleme (uçtan uca).
-- **v0.3:** Geri bildirim sesi/titreşimi, hassasiyet kalibrasyonu, Qwen-TTS kısa yanıt.
-- **v0.4:** openWakeWord/microWakeWord düşük güç modelleri (popüler isimler).
-
-## Ölçülecekler
-
-- "Hey Ahmet" için doğru pozitif oranı ve yanlış tetiklenme: sessiz oda ve gürültülü ortamda 10 dk kayıt.
-- 6 saatlik bekleme pil tüketimi (ekran kapalı).
-- Uçtan uca gecikme: wake → komut → ASR → ajan başlangıcı.
-- Farklı isimlerde ("Mehmet", "Zeynep", "Ayşe") tanıma.
-- Wake başına token maliyeti (ASR + Qwen-VL turu).
-
-## Açık riskler
-
-- Vosk gramer destekli anahtar kelime doğruluğu ölçülmeden ürüne alınmayacak; yetersiz kalırsa popüler isimler için openWakeWord modeli eğitilir.
-- Nadir isimler küçük Türkçe modelin sözlüğünde olmayabilir: serbest tanıma + fonetik eşleşme ya da "bu isim daha az güvenilir" uyarısı.
-- DashScope ASR/TTS model kimlikleri ve token fiyatlandırması uygulama sırasında doğrulanacak.
-- Android 14/15/16 hedef SDK ile foreground service kuralları sürüm bazında test edilmeli.
-- Marka: "Siri", "Hey Google", "Alexa" gibi algılanan uyandırma kelimeleri kullanılamaz.
+- Sistem tanıma servisinin sürekli yeniden başlatma döngüsünde pil tüketimi ve doğru pozitif oranı cihazda ölçülmeli.
+- Bazı üreticiler `createOnDeviceSpeechRecognizer` için dil paketi indirmeyi gerektirir; kullanıcıya net yönlendirme gerekebilir.
+- Android 12-16 arasında foreground service ve `ANSWER_PHONE_CALLS` davranışı cihazda test edilmeli.
+- Gerçek TTFT/RTT Token Plan anahtarıyla `tools/latency_probe.mjs` çalıştırılarak ölçülmeli; 1 s hedefi buna bağlı.
+- İsim yazımı serbesttir; nadir isimlerde sistem tanıması ismi farklı yazabilir (bulanık eşleşme bunu kısmen karşılar).
