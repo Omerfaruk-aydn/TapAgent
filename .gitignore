@@ -18,3 +18,8 @@ node_modules/
 # Secrets
 .env
 .env.*
+
+# Gradle wrapper dışındaki işletim sistemi dosyaları
+*.bat~
+keystore.properties
+release/
