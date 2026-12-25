@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Depo ve sürüm etiketi kontrolleri: git çalışma ağacı, adım commit'leri,
- * HEAD == origin/main, v0.1.0 etiketi ve belgeler.
+ * HEAD == origin/main, v0.1.1 etiketi ve belgeler.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const TAG = "v0.1.0";
+const TAG = "v0.1.1";
 const MIN_COMMITS = 15;
 
 function fail(message) {
