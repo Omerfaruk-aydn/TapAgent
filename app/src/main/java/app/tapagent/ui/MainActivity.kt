@@ -1,0 +1,369 @@
+package app.tapagent.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
+import androidx.core.widget.doAfterTextChanged
+import app.tapagent.R
+import app.tapagent.access.TapAccessibilityService
+import app.tapagent.data.CustomAction
+import app.tapagent.data.CustomCommand
+import app.tapagent.data.SettingsStore
+import app.tapagent.service.TapAgentService
+import com.google.android.material.materialswitch.MaterialSwitch
+import java.util.UUID
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var store: SettingsStore
+    private lateinit var statusText: TextView
+    private lateinit var permissionStatus: TextView
+    private lateinit var startStopButton: Button
+    private lateinit var accessibilityButton: Button
+    private lateinit var permissionsButton: Button
+    private lateinit var agentNameInput: EditText
+    private lateinit var wakePrefixInput: EditText
+    private lateinit var wakePreview: TextView
+    private lateinit var chargingOnlySwitch: MaterialSwitch
+    private lateinit var apiKeyInput: EditText
+    private lateinit var decisionModelInput: EditText
+    private lateinit var realtimeModelInput: EditText
+    private lateinit var chatBaseUrlInput: EditText
+    private lateinit var realtimeUrlInput: EditText
+    private lateinit var saveButton: Button
+    private lateinit var testCommandInput: EditText
+    private lateinit var sendTestButton: Button
+    private lateinit var customCommandsContainer: LinearLayout
+    private lateinit var customPhraseInput: EditText
+    private lateinit var actionSpinner: Spinner
+    private lateinit var customTargetInput: EditText
+    private lateinit var addCustomButton: Button
+    private lateinit var lastTraceText: TextView
+
+    private val main = Handler(Looper.getMainLooper())
+    private var refreshTask: Runnable? = null
+
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        refreshUi()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        store = SettingsStore(this)
+        applyInsets()
+        bindViews()
+        setupSpinner()
+        setupListeners()
+        loadSettingsIntoUi()
+        renderCustomCommands(store.load().customCommands)
+    }
+
+    private fun applyInsets() {
+        val root = findViewById<View>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
+            insets
+        }
+    }
+
+    private fun bindViews() {
+        statusText = findViewById(R.id.statusText)
+        permissionStatus = findViewById(R.id.permissionStatus)
+        startStopButton = findViewById(R.id.startStopButton)
+        accessibilityButton = findViewById(R.id.accessibilityButton)
+        permissionsButton = findViewById(R.id.permissionsButton)
+        agentNameInput = findViewById(R.id.agentNameInput)
+        wakePrefixInput = findViewById(R.id.wakePrefixInput)
+        wakePreview = findViewById(R.id.wakePreview)
+        chargingOnlySwitch = findViewById(R.id.chargingOnlySwitch)
+        apiKeyInput = findViewById(R.id.apiKeyInput)
+        decisionModelInput = findViewById(R.id.decisionModelInput)
+        realtimeModelInput = findViewById(R.id.realtimeModelInput)
+        chatBaseUrlInput = findViewById(R.id.chatBaseUrlInput)
+        realtimeUrlInput = findViewById(R.id.realtimeUrlInput)
+        saveButton = findViewById(R.id.saveButton)
+        testCommandInput = findViewById(R.id.testCommandInput)
+        sendTestButton = findViewById(R.id.sendTestButton)
+        customCommandsContainer = findViewById(R.id.customCommandsContainer)
+        customPhraseInput = findViewById(R.id.customPhraseInput)
+        actionSpinner = findViewById(R.id.actionSpinner)
+        customTargetInput = findViewById(R.id.customTargetInput)
+        addCustomButton = findViewById(R.id.addCustomButton)
+        lastTraceText = findViewById(R.id.lastTraceText)
+    }
+
+    private fun setupSpinner() {
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            listOf(getString(R.string.custom_action_app), getString(R.string.custom_action_url))
+        )
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        actionSpinner.adapter = adapter
+    }
+
+    private fun setupListeners() {
+        startStopButton.setOnClickListener { onStartStop() }
+        accessibilityButton.setOnClickListener { openAccessibilitySettings() }
+        permissionsButton.setOnClickListener { requestMissingPermissions() }
+        saveButton.setOnClickListener { saveSettings(silent = false) }
+        addCustomButton.setOnClickListener { addCustomCommand() }
+        sendTestButton.setOnClickListener { sendTestCommand() }
+        testCommandInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendTestCommand()
+                true
+            } else false
+        }
+        agentNameInput.doAfterTextChanged { updateWakePreview() }
+        wakePrefixInput.doAfterTextChanged { updateWakePreview() }
+    }
+
+    private fun loadSettingsIntoUi() {
+        val s = store.load()
+        agentNameInput.setText(s.agentName)
+        wakePrefixInput.setText(s.wakePrefix)
+        chargingOnlySwitch.isChecked = s.listenOnlyWhileCharging
+        apiKeyInput.setText("")
+        apiKeyInput.hint = getString(if (store.apiKey().isNotBlank()) R.string.api_key_saved_hint else R.string.api_key_hint)
+        decisionModelInput.setText(s.decisionModel)
+        realtimeModelInput.setText(s.realtimeModel)
+        chatBaseUrlInput.setText(s.chatBaseUrl)
+        realtimeUrlInput.setText(s.realtimeUrl)
+        updateWakePreview()
+    }
+
+    private fun updateWakePreview() {
+        val name = agentNameInput.text.toString().trim()
+        val prefix = wakePrefixInput.text.toString().trim()
+        val phrase = listOf(prefix, name).filter { it.isNotEmpty() }.joinToString(" ")
+        wakePreview.text = if (name.isEmpty()) getString(R.string.wake_preview_empty)
+        else getString(R.string.wake_preview, phrase)
+    }
+
+    private fun saveSettings(silent: Boolean) {
+        val current = store.load()
+        store.save(
+            current.copy(
+                agentName = agentNameInput.text.toString().trim(),
+                wakePrefix = wakePrefixInput.text.toString().trim(),
+                decisionModel = decisionModelInput.text.toString().trim(),
+                realtimeModel = realtimeModelInput.text.toString().trim(),
+                chatBaseUrl = chatBaseUrlInput.text.toString().trim(),
+                realtimeUrl = realtimeUrlInput.text.toString().trim(),
+                listenOnlyWhileCharging = chargingOnlySwitch.isChecked
+            )
+        )
+        val key = apiKeyInput.text.toString().trim()
+        if (key.isNotEmpty()) {
+            store.setApiKey(key)
+        }
+        loadSettingsIntoUi()
+        if (TapAgentService.isRunning && store.load().wakeEnabled) {
+            try {
+                startService(Intent(this, TapAgentService::class.java).setAction(TapAgentService.ACTION_RELOAD))
+            } catch (_: Throwable) {
+            }
+        }
+        if (!silent) Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun onStartStop() {
+        if (TapAgentService.isRunning && store.load().wakeEnabled) {
+            stopService(Intent(this, TapAgentService::class.java))
+            main.postDelayed({ refreshUi() }, 300)
+            return
+        }
+        if (!hasMic()) {
+            Toast.makeText(this, R.string.need_mic_first, Toast.LENGTH_SHORT).show()
+            requestMissingPermissions()
+            return
+        }
+        if (store.load().wakePhrase.isBlank()) {
+            Toast.makeText(this, R.string.wake_preview_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        saveSettings(silent = true)
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, TapAgentService::class.java).setAction(TapAgentService.ACTION_START)
+            )
+        } catch (t: Throwable) {
+            Toast.makeText(this, t.message ?: getString(R.string.start_failed), Toast.LENGTH_LONG).show()
+        }
+        main.postDelayed({ refreshUi() }, 400)
+    }
+
+    private fun sendTestCommand() {
+        val text = testCommandInput.text.toString().trim()
+        if (text.isEmpty()) return
+        if (store.apiKey().isBlank()) {
+            Toast.makeText(this, R.string.need_api_key, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!hasMic()) {
+            Toast.makeText(this, R.string.need_mic_first, Toast.LENGTH_SHORT).show()
+            requestMissingPermissions()
+            return
+        }
+        saveSettings(silent = true)
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, TapAgentService::class.java)
+                    .setAction(TapAgentService.ACTION_TEST)
+                    .putExtra(TapAgentService.EXTRA_COMMAND, text)
+            )
+            Toast.makeText(this, R.string.command_sent, Toast.LENGTH_SHORT).show()
+            testCommandInput.setText("")
+        } catch (t: Throwable) {
+            Toast.makeText(this, t.message ?: getString(R.string.start_failed), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun refreshUi() {
+        val settings = store.load()
+        val listening = TapAgentService.isRunning && settings.wakeEnabled
+        if (listening) {
+            statusText.text = getString(R.string.status_listening, settings.wakePhrase)
+            startStopButton.text = getString(R.string.stop_listening)
+        } else {
+            statusText.text = getString(R.string.status_stopped)
+            startStopButton.text = getString(R.string.start_listening)
+        }
+        permissionStatus.text = getString(
+            R.string.permission_summary,
+            mark(hasMic()),
+            mark(hasNotifications()),
+            mark(hasPhone()),
+            mark(TapAccessibilityService.isReady())
+        )
+        val trace = store.lastTrace()
+        lastTraceText.text = trace.ifBlank { getString(R.string.no_trace_yet) }
+    }
+
+    private fun mark(value: Boolean): String = if (value) "✓" else "✗"
+
+    private fun hasMic(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasPhone(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasNotifications(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestMissingPermissions() {
+        val missing = mutableListOf<String>()
+        if (!hasMic()) missing += Manifest.permission.RECORD_AUDIO
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotifications()) missing += Manifest.permission.POST_NOTIFICATIONS
+        if (!hasPhone()) missing += Manifest.permission.ANSWER_PHONE_CALLS
+        if (missing.isNotEmpty()) {
+            permissionLauncher.launch(missing.toTypedArray())
+            return
+        }
+        Toast.makeText(this, R.string.permissions_all_granted, Toast.LENGTH_SHORT).show()
+        if (!TapAccessibilityService.isReady()) openAccessibilitySettings()
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (t: Throwable) {
+            Toast.makeText(this, t.message ?: getString(R.string.start_failed), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun addCustomCommand() {
+        val phrase = customPhraseInput.text.toString().trim()
+        val target = customTargetInput.text.toString().trim()
+        if (phrase.isEmpty() || target.isEmpty()) {
+            Toast.makeText(this, R.string.custom_required, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val urlAction = actionSpinner.selectedItemPosition == 1
+        if (urlAction && !target.startsWith("http://") && !target.startsWith("https://")) {
+            Toast.makeText(this, R.string.custom_url_scheme, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val command = CustomCommand(
+            id = UUID.randomUUID().toString(),
+            phrase = phrase,
+            action = if (urlAction) CustomAction.OPEN_URL else CustomAction.OPEN_APP,
+            target = target
+        )
+        val updated = store.update { it.copy(customCommands = it.customCommands + command) }
+        renderCustomCommands(updated.customCommands)
+        customPhraseInput.setText("")
+        customTargetInput.setText("")
+    }
+
+    private fun renderCustomCommands(commands: List<CustomCommand>) {
+        customCommandsContainer.removeAllViews()
+        if (commands.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = getString(R.string.no_custom_commands)
+                setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray))
+            }
+            customCommandsContainer.addView(empty)
+            return
+        }
+        for (command in commands) {
+            val row = layoutInflater.inflate(R.layout.item_custom_command, customCommandsContainer, false)
+            row.findViewById<TextView>(R.id.cmdPhrase).text = "“${command.phrase}”"
+            row.findViewById<TextView>(R.id.cmdTarget).text = when (command.action) {
+                CustomAction.OPEN_APP -> getString(R.string.custom_app_label, command.target)
+                CustomAction.OPEN_URL -> getString(R.string.custom_url_label, command.target)
+            }
+            row.findViewById<Button>(R.id.cmdDelete).setOnClickListener {
+                val updated = store.update { it.copy(customCommands = it.customCommands.filterNot { c -> c.id == command.id }) }
+                renderCustomCommands(updated.customCommands)
+            }
+            customCommandsContainer.addView(row)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshUi()
+        val task = object : Runnable {
+            override fun run() {
+                refreshUi()
+                main.postDelayed(this, 600)
+            }
+        }
+        refreshTask = task
+        main.postDelayed(task, 600)
+    }
+
+    override fun onPause() {
+        refreshTask?.let { main.removeCallbacks(it) }
+        refreshTask = null
+        super.onPause()
+    }
+}
