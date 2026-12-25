@@ -35,6 +35,10 @@ class DecisionStreamState {
         }
         val error = root.optJSONObject("error")
         if (error != null) throw DecisionException(errorText(error))
+        if (!root.isNull("error")) {
+            val plainError = root.optString("error").trim()
+            if (plainError.isNotEmpty()) throw DecisionException(plainError)
+        }
         val choices = root.optJSONArray("choices")
         if (choices == null) {
             val message = if (root.isNull("message")) "" else root.optString("message").trim()
