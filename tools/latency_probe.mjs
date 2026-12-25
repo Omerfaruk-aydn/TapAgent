@@ -171,11 +171,16 @@ function realtimeProbe() {
         console.log(`uyarı: realtime soketi kapatılamadı (${reason}): ${error.message}`);
       }
     };
+    let settled = false;
     const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       closeSocket("zaman aşımı");
       reject(new Error("realtime 20 s içinde tamamlanmadı"));
     }, 20000);
     const finish = (value, error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       closeSocket(error ? "hata" : "tamamlandı");
       if (error) reject(error); else resolve(value);
@@ -191,12 +196,16 @@ function realtimeProbe() {
       }
       if (json.type === "session.updated" && !sessionReady) {
         sessionReady = true;
-        const chunks = 16 * 1024;
-        for (let offset = 0; offset < pcmSource.length; offset += chunks) {
-          ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio: pcmSource.subarray(offset, offset + chunks).toString("base64") }));
+        try {
+          const chunks = 16 * 1024;
+          for (let offset = 0; offset < pcmSource.length; offset += chunks) {
+            ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio: pcmSource.subarray(offset, offset + chunks).toString("base64") }));
+          }
+          commitAt = performance.now();
+          ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+        } catch (error) {
+          finish(null, new Error(`realtime ses gönderilemedi: ${error.message}`));
         }
-        commitAt = performance.now();
-        ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
         return;
       }
       if (json.type === "conversation.item.input_audio_transcription.completed" || json.type === "conversation.item.input_audio_transcription.failed") {
@@ -210,8 +219,10 @@ function realtimeProbe() {
         });
       }
     });
-    ws.addEventListener("close", () => {
-      if (commitAt === null) finish(null, new Error("realtime bağlantısı oturum açılmadan kapandı"));
+    ws.addEventListener("close", (event) => {
+      const code = event && typeof event.code === "number" ? ` (kod ${event.code})` : "";
+      if (commitAt === null) finish(null, new Error(`realtime bağlantısı oturum açılmadan kapandı${code}`));
+      else finish(null, new Error(`realtime bağlantısı transkript gelmeden kapandı${code}`));
     });
   });
 }
