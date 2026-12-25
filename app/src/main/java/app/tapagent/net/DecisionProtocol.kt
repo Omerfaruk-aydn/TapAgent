@@ -37,10 +37,10 @@ class DecisionStreamState {
         if (error != null) throw DecisionException(errorText(error))
         val choices = root.optJSONArray("choices")
         if (choices == null) {
-            if (!root.isNull("message") && !root.isNull("code")) {
-                throw DecisionException(listOf(root.optString("code"), root.optString("message"))
-                    .filter { it.isNotBlank() }.joinToString(": "))
-            }
+            val message = if (root.isNull("message")) "" else root.optString("message").trim()
+            val code = if (root.isNull("code")) "" else root.optString("code").trim()
+            val text = listOf(code, message).filter { it.isNotEmpty() }.joinToString(": ")
+            if (text.isNotEmpty()) throw DecisionException(text)
             return false
         }
         if (choices.length() == 0) return false
