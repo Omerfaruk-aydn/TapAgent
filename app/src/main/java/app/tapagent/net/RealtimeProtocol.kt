@@ -57,12 +57,23 @@ object RealtimeProtocol {
         }
     }
 
-    /** Realtime soketine model parametresini ekler. */
+    /**
+     * Realtime soketine model parametresini ekler. Var olan `model` parametresini değiştirir;
+     * diğer sorgu parametrelerini ve `#fragment` parçasını korur.
+     */
     fun buildUrl(baseUrl: String, model: String): String {
         val trimmed = baseUrl.trim()
-        val sep = if (trimmed.contains('?')) "&" else "?"
         val encoded = URLEncoder.encode(model.trim(), "UTF-8").replace("+", "%20")
-        return trimmed + sep + "model=" + encoded
+        val hash = trimmed.indexOf('#')
+        val beforeFragment = if (hash >= 0) trimmed.substring(0, hash) else trimmed
+        val fragment = if (hash >= 0) trimmed.substring(hash) else ""
+        val mark = beforeFragment.indexOf('?')
+        val base = if (mark >= 0) beforeFragment.substring(0, mark) else beforeFragment
+        val query = if (mark >= 0) beforeFragment.substring(mark + 1) else ""
+        val params = query.split('&')
+            .filter { it.isNotEmpty() && !it.substringBefore('=').equals("model", ignoreCase = true) }
+        val next = (params + "model=$encoded").joinToString("&")
+        return base + "?" + next + fragment
     }
 
     private fun text(json: JSONObject, key: String): String =
@@ -75,6 +86,10 @@ object RealtimeProtocol {
             val message = text(err, "message")
             val joined = listOf(code, message).filter { it.isNotEmpty() }.joinToString(": ")
             if (joined.isNotEmpty()) return joined
+        }
+        if (!json.isNull("error")) {
+            val plain = (json.opt("error") as? String).orEmpty().trim()
+            if (plain.isNotEmpty()) return plain
         }
         val direct = text(json, "message")
         return direct.ifEmpty { null }
