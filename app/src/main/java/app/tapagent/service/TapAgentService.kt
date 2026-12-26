@@ -142,6 +142,9 @@ class TapAgentService : Service() {
             SpeechWakeEngine.STATE_LISTENING -> if (listening && commandJob?.isActive != true) {
                 updateForeground(getString(R.string.notif_wake_text, store.load().wakePhrase))
             }
+            SpeechWakeEngine.STATE_LISTENING_SYSTEM -> if (listening && commandJob?.isActive != true) {
+                updateForeground(getString(R.string.notif_wake_text_system, store.load().wakePhrase))
+            }
             SpeechWakeEngine.STATE_UNAVAILABLE -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_unavailable)))
             SpeechWakeEngine.STATE_PERMISSION -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_permission)))
             SpeechWakeEngine.STATE_LANGUAGE -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_language)))

@@ -54,6 +54,7 @@
     <string name="notif_title">TapAgent dinliyor</string>
     <string name="notif_title_agent">TapAgent</string>
     <string name="notif_wake_text">Uyandırmak için: “%1$s”</string>
+    <string name="notif_wake_text_system">Dinliyor (sistem tanıması): “%1$s”</string>
     <string name="notif_listening_phrase">Dinliyor: “%1$s”</string>
     <string name="notif_waiting_charge">Şarj bekleniyor…</string>
     <string name="notif_waiting_charge_desc">Sadece şarjdayken dinle açık. Şarja takınca dinlemeye başlar.</string>
@@ -63,9 +64,9 @@
     <string name="notif_woke">Uyandı, komut alınıyor…</string>
     <string name="notif_working">İşleniyor: “%1$s”</string>
     <string name="notif_error">Uyarı: %1$s</string>
-    <string name="wake_error_unavailable">Cihaz-içi konuşma tanıma yok (Google uygulamasını güncelleyin)</string>
+    <string name="wake_error_unavailable">Cihazda konuşma tanıma servisi yok (Google uygulamasını güncelleyin)</string>
     <string name="wake_error_permission">Mikrofon izni yok</string>
-    <string name="wake_error_language">Türkçe cihaz-içi dil paketi yok</string>
+    <string name="wake_error_language">Türkçe konuşma tanıma desteklenmiyor</string>
     <string name="speech_not_heard">Ses duyulamadı.</string>
     <string name="command_capture_failed">Komut alınamadı: %1$s</string>
     <string name="custom_done">“%1$s” → %2$s açıldı</string>

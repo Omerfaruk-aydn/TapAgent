@@ -11,8 +11,9 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 
 /**
- * Uyandırma ifadesini cihazın kendi (çevrimdışı) konuşma tanımasıyla sürekli dinler.
- * Model APK'ya girmez; tanıma işletim sisteminin servisinde yapılır.
+ * Uyandırma ifadesini cihazın kendi konuşma tanımasıyla sürekli dinler.
+ * Önce cihaz-içi (çevrimdışı) tanıma kullanılır; cihaz-içi tanıma yoksa ya da dil paketi eksikse
+ * sistem tanımasına düşülür. Model APK'ya girmez; tanıma işletim sisteminin servisinde yapılır.
  * Uyandırma duyulunca onDecision çağrılır ve motor duraklar; servis komut bitince start() ile devam ettirir.
  */
 class SpeechWakeEngine(
@@ -24,6 +25,7 @@ class SpeechWakeEngine(
     private val main = Handler(Looper.getMainLooper())
     private val gate = WakeGate(wakePhrase)
     private var recognizer: SpeechRecognizer? = null
+    private var mode: WakeRecognizerMode? = null
     private var desired = false
     private var tickerAlive = false
     private var consecutiveErrors = 0
@@ -44,6 +46,7 @@ class SpeechWakeEngine(
             cancelRestart()
             gate.reset()
             destroyRecognizer()
+            mode = null
         }
     }
 
@@ -54,6 +57,7 @@ class SpeechWakeEngine(
             stopTicker()
             gate.reset()
             destroyRecognizer()
+            mode = null
         }
     }
 
@@ -81,25 +85,37 @@ class SpeechWakeEngine(
 
     private fun startRecognizer() {
         if (!desired || recognizer != null) return
-        val available = try {
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        } catch (t: Throwable) {
-            false
+        val systemAvailable = isSystemRecognitionAvailable()
+        var chosen = mode
+        if (chosen == null) {
+            val onDeviceAvailable = try {
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            } catch (t: Throwable) {
+                false
+            }
+            chosen = WakeRecognizerPolicy.choose(onDeviceAvailable, systemAvailable)
+            if (chosen == null) {
+                desired = false
+                onState(STATE_UNAVAILABLE)
+                return
+            }
         }
-        if (!available) {
-            desired = false
-            onState(STATE_UNAVAILABLE)
-            return
-        }
-        val rec = try {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        } catch (t: Throwable) {
-            null
+        var rec = createRecognizer(chosen)
+        if (rec == null && chosen == WakeRecognizerMode.ON_DEVICE && systemAvailable) {
+            // Cihaz-içi tanıma oluşturulamadı; sistem tanımasına düş.
+            chosen = WakeRecognizerMode.SYSTEM
+            rec = createRecognizer(chosen)
         }
         if (rec == null) {
+            if (chosen == WakeRecognizerMode.SYSTEM && !systemAvailable) {
+                desired = false
+                onState(STATE_UNAVAILABLE)
+                return
+            }
             scheduleRestart(1500)
             return
         }
+        mode = chosen
         recognizer = rec
         rec.setRecognitionListener(listener)
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -108,15 +124,36 @@ class SpeechWakeEngine(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, LANGUAGE_TAG)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            // Yalnızca cihaz-içi modda çevrimdışına zorla; sistem yedeği ağ kullanabilmeli.
+            if (chosen == WakeRecognizerMode.ON_DEVICE) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         }
         try {
             rec.startListening(intent)
         } catch (t: Throwable) {
             destroyRecognizer()
-            scheduleRestart(1200)
+            if (chosen == WakeRecognizerMode.ON_DEVICE && systemAvailable) {
+                mode = WakeRecognizerMode.SYSTEM
+                scheduleRestart(0)
+            } else {
+                scheduleRestart(1200)
+            }
         }
+    }
+
+    private fun createRecognizer(mode: WakeRecognizerMode): SpeechRecognizer? = try {
+        when (mode) {
+            WakeRecognizerMode.ON_DEVICE -> SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            WakeRecognizerMode.SYSTEM -> SpeechRecognizer.createSpeechRecognizer(context)
+        }
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun isSystemRecognitionAvailable(): Boolean = try {
+        SpeechRecognizer.isRecognitionAvailable(context)
+    } catch (t: Throwable) {
+        false
     }
 
     private fun scheduleRestart(delayMs: Long) {
@@ -166,7 +203,9 @@ class SpeechWakeEngine(
         override fun onReadyForSpeech(params: Bundle?) {
             if (recognizer == null) return
             consecutiveErrors = 0
-            if (desired) onState(STATE_LISTENING)
+            if (desired) {
+                onState(if (mode == WakeRecognizerMode.SYSTEM) STATE_LISTENING_SYSTEM else STATE_LISTENING)
+            }
         }
 
         override fun onBeginningOfSpeech() {}
@@ -203,19 +242,34 @@ class SpeechWakeEngine(
                     return
                 }
             }
-            when (error) {
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                    desired = false
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                desired = false
+                destroyRecognizer()
+                onState(STATE_PERMISSION)
+                return
+            }
+            val languageError = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+            if (languageError) {
+                val current = mode
+                if (current != null && WakeRecognizerPolicy.shouldFallBackToSystem(
+                        current,
+                        languageError = true,
+                        systemAvailable = isSystemRecognitionAvailable()
+                    )
+                ) {
+                    // Cihaz-içi dil paketi yok/eksik: sistem tanımasına düş.
+                    mode = WakeRecognizerMode.SYSTEM
+                    consecutiveErrors = 0
+                    gate.reset()
                     destroyRecognizer()
-                    onState(STATE_PERMISSION)
+                    if (desired) scheduleRestart(0)
                     return
                 }
-                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
-                    desired = false
-                    destroyRecognizer()
-                    onState(STATE_LANGUAGE)
-                    return
-                }
+                desired = false
+                destroyRecognizer()
+                onState(STATE_LANGUAGE)
+                return
             }
             destroyRecognizer()
             if (!desired) return
@@ -234,6 +288,7 @@ class SpeechWakeEngine(
 
     companion object {
         const val STATE_LISTENING = "listening"
+        const val STATE_LISTENING_SYSTEM = "listening_system"
         const val STATE_WOKE = "woke"
         const val STATE_UNAVAILABLE = "unavailable"
         const val STATE_PERMISSION = "permission"
