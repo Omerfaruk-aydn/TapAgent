@@ -2,13 +2,13 @@
 
 **Cebindeki sesli telefon ajanı.** "Hey Ahmet, YouTube'u aç" dersin; telefon seni dinler, komutu anlar, ajan ekranda senin yerine dokunur, yazar, kaydırır.
 
-TapAgent, Android 12+ (API 31) telefonlarda çalışan açık kaynak bir ajandır. Uyandırma kelimesi **cihazın kendi konuşma tanımasıyla, model indirmeden** aranır; uyandıktan sonra komut Alibaba Token Plan'ın gerçek zamanlı ses modelinden geçer, kararı `deepseek-v4.1-flash` verir, eylemleri Android erişilebilirlik servisi uygular. Hesap girişi yoktur; tek bir Token Plan API anahtarı yeterlidir.
+TapAgent, Android 12+ (API 31) telefonlarda çalışan açık kaynak bir ajandır. Uyandırma kelimesi **cihazın kendi konuşma tanımasıyla, model indirmeden** aranır: önce cihaz-içi (çevrimdışı) tanıma denenir; cihaz-içi tanıma yoksa, oluşturulamazsa ya da Türkçe dil hatası verirse cihazın sistem tanımasına düşülür. Uyandıktan sonra komut Alibaba Token Plan'ın gerçek zamanlı ses modelinden geçer, kararı `deepseek-v4.1-flash` verir, eylemleri Android erişilebilirlik servisi uygular. Hesap girişi yoktur; tek bir Token Plan API anahtarı yeterlidir.
 
 ## Nasıl çalışır
 
 ```
 Mikrofon (sürekli, ön plan servisi)
-  → Uyandırma: Android SpeechRecognizer (on-device, tr-TR, kısmi sonuç)
+  → Uyandırma: Android SpeechRecognizer (önce on-device çevrimdışı; yoksa sistem tanıması; tr-TR, kısmi sonuç)
       "hey ahmet youtube'u aç"  → uyanır, kalan metin komut olur
       "hey ahmet"               → uyanır, mikrofon komut kaydına devredilir
   → Bip + titreşim, bildirim: "Dinliyorum…"
@@ -51,11 +51,11 @@ Ayarlar ekranından değiştirilebilenler:
 - Ekran eylemleri için **TapAgent Controls** erişilebilirlik servisi açılmalıdır.
 - Uyandırma ön plan servisindedir; Android 12+ arka planda mikrofon başlatmayı kısıtlar, servis uygulama ön plandayken başlatılır.
 - Xiaomi/Huawei/Samsung gibi üreticiler arka plan servisini kısabilir; pil optimizasyonu kapatma adımları ayarlar ekranında anlatılır.
-- Kullanılan sistem konuşma tanıma servisinde Türkçe çevrimdışı tanıma olmalıdır; yoksa uygulama "Türkçe çevrimdışı tanıma yok" durumunu gösterir.
+- Manifestte Android 11+ paket görünürlüğü için `<queries>` içinde `android.speech.RecognitionService` vardır. Cihazda cihaz-içi (çevrimdışı) tanıma varsa o kullanılır; yoksa ya da Türkçe dil paketi eksikse cihazın sistem tanımasına düşülür (bildirimde "sistem tanıması" yazar, ağ kullanabilir). Cihazda hiç konuşma tanıma servisi yoksa uygulama "Cihazda konuşma tanıma servisi yok" durumunu gösterir.
 
 ## Gizlilik
 
-- Uyandırmadan önceki ses yalnızca sistem tanıma servisinde işlenir; uygulama ses kaydetmez, diske yazmaz, dışarı göndermez.
+- Uyandırmadan önceki ses uygulama tarafından kaydedilmez, diske yazılmaz, Token Plan'a gönderilmez; yalnızca sistem konuşma tanıma servisinde işlenir. Cihaz-içi tanımada ses cihazdan çıkmaz; cihaz-içi tanıma yoksa kullanılan sistem tanıması ağ kullanabilir.
 - Uyandıktan sonra yalnızca komut kaydı Token Plan'a gider; ses dosyası saklanmaz.
 - API anahtarı Android Keystore ile şifrelenir; loglara yazılmaz.
 
@@ -73,15 +73,19 @@ Release imzalama ortam değişkenleriyle yapılır (`TAPAGENT_KEYSTORE`, `TAPAGE
 
 ### Gecikme ölçümü
 
-`tools/latency_probe.mjs`, Token Plan'a gerçek istek atıp sohbet modelinin ilk token (TTFT) ve toplam süresini, gerçek zamanlı modelin oturum açılış ve commit→transkript süresini ölçer:
+`tools/latency_probe.mjs`, Token Plan'a gerçek istek atıp sohbet modelinin ilk token (TTFT) ve toplam süresini, gerçek zamanlı modelin oturum açılış ve commit→transkript süresini ölçer; birden çok karar modelini karşılaştırır, uyanış sonrası alt sınırı hedefle kıyaslar ve JSON rapor yazar:
 
 ```sh
 TAPAGENT_API_KEY=... node tools/latency_probe.mjs
+# birden çok karar modelini ölçüp karşılaştırmak için:
+TAPAGENT_API_KEY=... TAPAGENT_CHAT_MODELS=deepseek-v4.1-flash,qwen3.8-flash node tools/latency_probe.mjs
 ```
 
-Ortam değişkenleri: `TAPAGENT_API_KEY` (zorunlu); `TAPAGENT_CHAT_MODEL` (varsayılan `deepseek-v4.1-flash`); `TAPAGENT_REALTIME_MODEL` (varsayılan `qwen-audio-3.0-realtime-plus`); `TAPAGENT_CHAT_URL`, `TAPAGENT_REALTIME_URL` (uç noktayı değiştirmek için); `TAPAGENT_SAMPLES` (varsayılan 3, 1-10 arası); `TAPAGENT_PCM` (ham 16 kHz mono s16le dosyası; verilmezse 700 ms'lik ton üretilir).
+Ortam değişkenleri: `TAPAGENT_API_KEY` (zorunlu); `TAPAGENT_CHAT_MODEL` (varsayılan `deepseek-v4.1-flash`); `TAPAGENT_CHAT_MODELS` (virgülle en çok 4 model; verilirse `TAPAGENT_CHAT_MODEL` yerine kullanılır ve `chat model karşılaştırması:` satırı basılır); `TAPAGENT_REALTIME_MODEL` (varsayılan `qwen-audio-3.0-realtime-plus`); `TAPAGENT_CHAT_URL`, `TAPAGENT_REALTIME_URL` (uç noktayı değiştirmek için); `TAPAGENT_SAMPLES` (varsayılan 3, 1-10 arası); `TAPAGENT_PCM` (ham 16 kHz mono s16le dosyası; verilmezse 700 ms'lik ton üretilir); `TAPAGENT_REPORT` (rapor dosyası, varsayılan `latency-report.json`; `.gitignore` dışındadır).
 
-Hedef: uyanıştan eyleme ~1.0-1.4 s. Bu hedef ölçüm sonuçlarına bağlıdır; anahtar olmadan prob çalışmaz. Probun anahtarsız sözleşme testleri: `node --test tools/latency_probe.test.mjs` (gerçek uç noktaya istek atmaz; `TAPAGENT_CHAT_URL` ve `TAPAGENT_REALTIME_URL` ile sahte yerel chat SSE + realtime WebSocket sunucularına yönlendirir).
+Rapor (`latency-report.json`): `chat.models[model].ttftMs/totalMs/runs`, `chat.modelComparison`, `chat.fastestTtftModel`, `realtime.transcriptMs` (+ `connectMs`, `readyMs`, `runs`), `comparison` (`realtimeTranscriptMedianMs`, `chatTtftMedianMs`, `chatTtftModel`, `estimatedPostWakeMinMs`, `meetsTargetMax`, `formula`) ve `endpoints` (sorgu parametresiz; API anahtarı rapora yazılmaz). Prob ayrıca çıktıya `karşılaştırma:` satırını basar: realtime commit→olay medyanı + en hızlı chat TTFT medyanı = uyanış sonrası alt sınır, hedef 1000-1400 ms.
+
+Hedef: uyanıştan eyleme ~1.0-1.4 s. Bu hedef ölçüm sonuçlarına bağlıdır; anahtar olmadan prob çalışmaz. Bu ortamda `TAPAGENT_API_KEY` tanımlı değildir; canlı sayıları kendi anahtarınla üstteki komutu çalıştırarak `latency-report.json` dosyasına yazdırabilirsin. Probun anahtarsız sözleşme testleri: `node --test tools/latency_probe.test.mjs` (gerçek uç noktaya istek atmaz; `TAPAGENT_CHAT_URL` ve `TAPAGENT_REALTIME_URL` ile sahte yerel chat SSE + realtime WebSocket sunucularına yönlendirir; raporu geçici dizine yazar).
 
 ### Doğrulama
 
@@ -90,11 +94,18 @@ node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata
 node --test tools/latency_probe.redteam.test.mjs  # prob sertleştirme: hatalı girdi, askıda kalan sunucu, sorgu parametreli URL
 node --test tools/latency_probe.redteam2.test.mjs  # prob ikinci kırmızı takım: commit sonrası kapanan realtime soketi, sessiz askı
 node --test tools/latency_probe.redteam3.test.mjs  # prob üçüncü kırmızı takım: düz metin hata, null çerçeve, #fragment, close el sıkışması
-node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.3 etiketi, belgeler
-node tools/verify_release.mjs              # GitHub Release v0.1.3: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.4 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.1.4: asset indir, SHA-256 karşılaştır, apksigner --print-certs
 ```
 
 `tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
+
+## Sürüm 0.1.4
+
+- **Uyandırma düzeltmesi:** manifeste Android 11+ paket görünürlüğü için `<queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>` eklendi; bu sorgu olmadan Android 12+ cihazlarda `SpeechRecognizer` hiçbir tanıma servisi göremez ve uyandırma hiç başlamazdı. `ManifestRecognitionQueryTest` manifesti doğruluyor.
+- **Uyandırma yedeği:** `SpeechWakeEngine` önce cihaz-içi (çevrimdışı) tanımayı kullanır; cihaz-içi tanıma yoksa, oluşturulamazsa ya da Türkçe dil hatası verirse sistem tanımasına düşer (`WakeRecognizerPolicy`, 6 test). Sistem yedeğinde bildirim "Dinliyor (sistem tanıması)" yazar.
+- **Gecikme probu:** prob artık `TAPAGENT_REPORT` (varsayılan `latency-report.json`) dosyasına JSON rapor yazıyor; `TAPAGENT_CHAT_MODELS` ile en çok 4 karar modeli ölçülüp karşılaştırılıyor; `karşılaştırma:` satırı realtime commit→olay medyanı + en hızlı chat TTFT medyanını 1000-1400 ms hedefiyle kıyaslıyor (uyanış sonrası alt sınır).
+- Testler: 85 birim testi (24 sınıf), 17 Node prob testi.
 
 ## Sürüm 0.1.3
 
