@@ -10,12 +10,19 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const PROBE = path.join(path.dirname(fileURLToPath(import.meta.url)), "latency_probe.mjs");
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const REPORT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "tapagent-probe-rt-"));
+process.on("exit", () => {
+  try { fs.rmSync(REPORT_DIR, { recursive: true, force: true }); } catch { /* geçici dizin temizliği başarısız olsa da test sonucu değişmez */ }
+});
+let runSeq = 0;
 
 function runProbe(env, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
@@ -23,7 +30,8 @@ function runProbe(env, timeoutMs = 8000) {
     for (const key of Object.keys(clean)) {
       if (key.startsWith("TAPAGENT_")) delete clean[key];
     }
-    const child = spawn(process.execPath, [PROBE], { env: { ...clean, ...env } });
+    const reportPath = path.join(REPORT_DIR, `report-${++runSeq}.json`);
+    const child = spawn(process.execPath, [PROBE], { env: { ...clean, TAPAGENT_REPORT: reportPath, ...env } });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => child.kill(), timeoutMs);

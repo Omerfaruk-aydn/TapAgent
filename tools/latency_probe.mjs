@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 /**
  * TapAgent Token Plan gecikme probu: chat TTFT + toplam süre ve realtime oturum açılış +
- * commit -> transkript süresini ölçer. Kullanım ve ortam değişkenleri README'deki
- * "Gecikme ölçümü" bölümündedir.
+ * commit -> transkript süresini ölçer; birden çok karar modelini karşılaştırır ve
+ * uyanış sonrası alt sınır tahminini hedefle karşılaştırıp JSON rapor yazar.
+ * Kullanım ve ortam değişkenleri README'deki "Gecikme ölçümü" bölümündedir.
  */
+import fs from "node:fs";
+import path from "node:path";
 
 const API_KEY = process.env.TAPAGENT_API_KEY || "";
 const CHAT_MODEL = process.env.TAPAGENT_CHAT_MODEL || "deepseek-v4.1-flash";
@@ -11,6 +14,10 @@ const REALTIME_MODEL = process.env.TAPAGENT_REALTIME_MODEL || "qwen-audio-3.0-re
 const CHAT_URL = process.env.TAPAGENT_CHAT_URL || "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions";
 const REALTIME_URL = process.env.TAPAGENT_REALTIME_URL || "wss://token-plan.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime";
 const CHAT_TIMEOUT_MS = 10_000;
+const REPORT_PATH = process.env.TAPAGENT_REPORT || "latency-report.json";
+const TARGET_MIN_MS = 1000;
+const TARGET_MAX_MS = 1400;
+const MAX_CHAT_MODELS = 4;
 
 function fail(message) {
   console.log(`ERROR: ${message}`);
@@ -37,6 +44,23 @@ function parseSamples(raw) {
   return Math.max(1, Math.min(10, value));
 }
 
+function parseChatModels(raw, fallback) {
+  const list = String(raw || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const models = list.length > 0 ? list : [fallback];
+  if (models.length > MAX_CHAT_MODELS) {
+    fail(`TAPAGENT_CHAT_MODELS en fazla ${MAX_CHAT_MODELS} model içerebilir (${models.length} verildi)`);
+  }
+  for (const model of models) {
+    if (model.length > 64) {
+      fail(`TAPAGENT_CHAT_MODELS model adı 64 karakteri aşamaz: '${model.slice(0, 24)}…'`);
+    }
+  }
+  return [...new Set(models)];
+}
+
 const SAMPLES = parseSamples(process.env.TAPAGENT_SAMPLES || "3");
 
 if (!API_KEY) {
@@ -44,16 +68,30 @@ if (!API_KEY) {
   process.exit(1);
 }
 
+const CHAT_MODELS = parseChatModels(process.env.TAPAGENT_CHAT_MODELS, CHAT_MODEL);
+
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
 }
 
+function stats(values) {
+  return { median: median(values), min: Math.min(...values), max: Math.max(...values), n: values.length };
+}
+
 function summary(name, values) {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  console.log(`${name}: median=${median(values)}ms min=${min}ms max=${max}ms n=${values.length}`);
+  const s = stats(values);
+  console.log(`${name}: median=${s.median}ms min=${s.min}ms max=${s.max}ms n=${s.n}`);
+}
+
+function safeEndpoint(raw) {
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  } catch {
+    return "(geçersiz adres)";
+  }
 }
 
 const TOOLS = [{
@@ -69,9 +107,9 @@ const TOOLS = [{
   }
 }];
 
-async function chatProbe() {
+async function chatProbe(model) {
   const body = {
-    model: CHAT_MODEL,
+    model: model,
     messages: [
       { role: "system", content: "Sen telefonda çalışan bir ajansın. Tek araç çağrısıyla yanıtla." },
       { role: "user", content: "YouTube uygulamasını aç." }
@@ -153,7 +191,6 @@ function tonePcm(ms) {
 let pcmSource;
 if (process.env.TAPAGENT_PCM) {
   try {
-    const fs = await import("node:fs");
     pcmSource = fs.readFileSync(process.env.TAPAGENT_PCM);
   } catch (error) {
     fail(`TAPAGENT_PCM dosyası okunamadı (${process.env.TAPAGENT_PCM}): ${error.message}`);
@@ -254,31 +291,94 @@ function realtimeProbe() {
 }
 
 try {
-  console.log(`TapAgent gecikme probu | chat=${CHAT_MODEL} | realtime=${REALTIME_MODEL} | örnek=${SAMPLES}`);
-  const chatTtft = [];
-  const chatTotal = [];
-  for (let i = 0; i < SAMPLES; i++) {
-    const result = await chatProbe();
-    chatTtft.push(result.ttft);
-    chatTotal.push(result.total);
-    console.log(`chat[${i + 1}] ttft=${result.ttft}ms total=${result.total}ms araç=${result.toolName}`);
+  console.log(`TapAgent gecikme probu | chat=${CHAT_MODELS.join(",")} | realtime=${REALTIME_MODEL} | örnek=${SAMPLES}`);
+  const chat = { models: {}, modelComparison: [], fastestTtftModel: CHAT_MODELS[0] };
+  for (const model of CHAT_MODELS) {
+    const ttft = [];
+    const total = [];
+    const runs = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const result = await chatProbe(model);
+      ttft.push(result.ttft);
+      total.push(result.total);
+      runs.push(result);
+      const label = CHAT_MODELS.length === 1 ? `chat[${i + 1}]` : `chat[${model}#${i + 1}]`;
+      console.log(`${label} ttft=${result.ttft}ms total=${result.total}ms araç=${result.toolName}`);
+    }
+    const suffix = CHAT_MODELS.length === 1 ? "" : ` [${model}]`;
+    summary(`chat TTFT${suffix}`, ttft);
+    summary(`chat toplam${suffix}`, total);
+    chat.models[model] = { ttftMs: stats(ttft), totalMs: stats(total), runs };
+    chat.modelComparison.push({ model, ttftMedianMs: median(ttft), totalMedianMs: median(total) });
   }
-  summary("chat TTFT", chatTtft);
-  summary("chat toplam", chatTotal);
+  chat.fastestTtftModel = CHAT_MODELS.reduce(
+    (best, model) => (chat.models[model].ttftMs.median < chat.models[best].ttftMs.median ? model : best),
+    CHAT_MODELS[0]
+  );
+  if (CHAT_MODELS.length > 1) {
+    const ranking = [...chat.modelComparison]
+      .sort((a, b) => a.ttftMedianMs - b.ttftMedianMs || a.totalMedianMs - b.totalMedianMs)
+      .map((entry) => `${entry.model} ttft=${entry.ttftMedianMs}ms toplam=${entry.totalMedianMs}ms`)
+      .join(" < ");
+    console.log(`chat model karşılaştırması: ${ranking}`);
+  }
 
   const connectTimes = [];
   const readyTimes = [];
   const transcriptTimes = [];
+  const realtimeRuns = [];
   for (let i = 0; i < Math.min(SAMPLES, 2); i++) {
     const result = await realtimeProbe();
     connectTimes.push(result.connect);
     readyTimes.push(result.ready);
     transcriptTimes.push(result.transcript);
+    realtimeRuns.push(result);
     console.log(`realtime[${i + 1}] connect=${result.connect}ms ready=${result.ready}ms commit→${result.event}=${result.transcript}ms metin="${result.text.slice(0, 60)}"`);
   }
   summary("realtime bağlantı", connectTimes);
   summary("realtime oturum hazır", readyTimes);
   summary("realtime commit→olay", transcriptTimes);
+
+  const fastest = chat.models[chat.fastestTtftModel];
+  const realtimeTranscriptMedian = median(transcriptTimes);
+  const estimated = realtimeTranscriptMedian + fastest.ttftMs.median;
+  const meetsMax = estimated <= TARGET_MAX_MS;
+  console.log(
+    `karşılaştırma: realtime commit→olay medyanı=${realtimeTranscriptMedian}ms + chat TTFT medyanı=${fastest.ttftMs.median}ms (${chat.fastestTtftModel}) = ${estimated}ms (uyanış sonrası alt sınır) | hedef ${TARGET_MIN_MS}-${TARGET_MAX_MS}ms | ` +
+    (meetsMax ? "hedef içinde" : `hedefin üstünde (+${estimated - TARGET_MAX_MS}ms)`)
+  );
+
+  const report = {
+    tool: "tapagent-latency-probe",
+    createdAt: new Date().toISOString(),
+    samples: SAMPLES,
+    realtimeSamples: realtimeRuns.length,
+    targetMs: { min: TARGET_MIN_MS, max: TARGET_MAX_MS },
+    endpoints: { chat: safeEndpoint(CHAT_URL), realtime: safeEndpoint(REALTIME_URL) },
+    chat,
+    realtime: {
+      model: REALTIME_MODEL,
+      connectMs: stats(connectTimes),
+      readyMs: stats(readyTimes),
+      transcriptMs: stats(transcriptTimes),
+      runs: realtimeRuns
+    },
+    comparison: {
+      formula: "realtime commit→transkript medyanı + en hızlı chat TTFT medyanı (uyanış sonrası alt sınır; cihaz-içi uyandırma ve araç yürütme süresi dahil değil)",
+      realtimeTranscriptMedianMs: realtimeTranscriptMedian,
+      chatTtftMedianMs: fastest.ttftMs.median,
+      chatTtftModel: chat.fastestTtftModel,
+      estimatedPostWakeMinMs: estimated,
+      meetsTargetMax: meetsMax
+    }
+  };
+  try {
+    fs.mkdirSync(path.dirname(path.resolve(REPORT_PATH)), { recursive: true });
+    fs.writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2) + "\n", "utf8");
+  } catch (error) {
+    fail(`rapor yazılamadı (${REPORT_PATH}): ${error.message}`);
+  }
+  console.log(`rapor: ${REPORT_PATH}`);
   exitAfterFlush();
 } catch (error) {
   fail(error && error.message ? error.message : String(error));

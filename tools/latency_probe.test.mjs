@@ -8,12 +8,19 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const PROBE = path.join(path.dirname(fileURLToPath(import.meta.url)), "latency_probe.mjs");
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const REPORT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "tapagent-probe-test-"));
+process.on("exit", () => {
+  try { fs.rmSync(REPORT_DIR, { recursive: true, force: true }); } catch { /* geçici dizin temizliği başarısız olsa da test sonucu değişmez */ }
+});
+let runSeq = 0;
 
 function runProbe(env) {
   return new Promise((resolve, reject) => {
@@ -21,7 +28,8 @@ function runProbe(env) {
     for (const key of Object.keys(clean)) {
       if (key.startsWith("TAPAGENT_")) delete clean[key];
     }
-    const child = spawn(process.execPath, [PROBE], { env: { ...clean, ...env } });
+    const reportPath = path.join(REPORT_DIR, `report-${++runSeq}.json`);
+    const child = spawn(process.execPath, [PROBE], { env: { ...clean, TAPAGENT_REPORT: reportPath, ...env } });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => child.kill(), 20000);
@@ -33,7 +41,7 @@ function runProbe(env) {
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
-      resolve({ status: code, signal, stdout, stderr });
+      resolve({ status: code, signal, stdout, stderr, reportPath: env.TAPAGENT_REPORT || reportPath });
     });
   });
 }
@@ -114,6 +122,7 @@ async function startStub(options = {}) {
         res.end(JSON.stringify({ error: { message: "stub reddetti" } }));
         return;
       }
+      const deltaDelay = (options.chatDelayMsByModel && parsed && options.chatDelayMsByModel[parsed.model]) ?? 25;
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "close" });
       setTimeout(() => {
         const delta = {
@@ -129,11 +138,11 @@ async function startStub(options = {}) {
           }]
         };
         res.write("data: " + JSON.stringify(delta) + "\n\n");
-      }, 25);
+      }, deltaDelay);
       setTimeout(() => {
         res.write("data: [DONE]\n\n");
         res.end();
-      }, 55);
+      }, deltaDelay + 30);
     });
   });
   server.on("upgrade", (req, socket) => {
@@ -240,6 +249,26 @@ test("anahtarlı çalıştırma sahte sunuculara karşı chat ve realtime sayıl
   assert.equal(stub.state.wsUrl, "/realtime?model=qwen-audio-3.0-realtime-plus");
   assert.ok(stub.state.appends > 0, "ses parçası gitmedi");
   assert.equal(stub.state.commits, 1);
+
+  assert.match(result.stdout, /^rapor: .*/m);
+  assert.match(result.stdout, /^karşılaştırma: realtime commit→olay medyanı=\d+ms \+ chat TTFT medyanı=\d+ms \(deepseek-v4\.1-flash\) = \d+ms \(uyanış sonrası alt sınır\) \| hedef 1000-1400ms \| /m);
+  const reportRaw = fs.readFileSync(result.reportPath, "utf8");
+  assert.doesNotMatch(reportRaw, /test-key/, "API anahtarı rapora sızmamalı");
+  const report = JSON.parse(reportRaw);
+  assert.equal(report.tool, "tapagent-latency-probe");
+  assert.equal(report.samples, 1);
+  assert.deepEqual(report.targetMs, { min: 1000, max: 1400 });
+  assert.equal(report.chat.fastestTtftModel, "deepseek-v4.1-flash");
+  assert.equal(report.chat.models["deepseek-v4.1-flash"].ttftMs.n, 1);
+  assert.equal(report.chat.models["deepseek-v4.1-flash"].runs.length, 1);
+  assert.equal(report.realtime.model, "qwen-audio-3.0-realtime-plus");
+  assert.equal(report.realtime.transcriptMs.n, 1);
+  assert.equal(report.realtime.runs[0].text, "youtube aç");
+  assert.equal(report.comparison.chatTtftModel, "deepseek-v4.1-flash");
+  assert.equal(report.comparison.estimatedPostWakeMinMs, report.comparison.realtimeTranscriptMedianMs + report.comparison.chatTtftMedianMs);
+  assert.equal(report.comparison.meetsTargetMax, report.comparison.estimatedPostWakeMinMs <= 1400);
+  assert.equal(report.endpoints.chat, `http://127.0.0.1:${new URL(stub.chatUrl).port}/chat`);
+  assert.equal(report.endpoints.realtime, `ws://127.0.0.1:${new URL(stub.realtimeUrl).port}/realtime`);
 });
 
 test("chat HTTP hatasında ERROR verip 1 ile çıkar", async (t) => {
@@ -284,4 +313,41 @@ test("realtime hata olayında ERROR verip 1 ile çıkar", async (t) => {
   });
   assert.equal(result.status, 1, `stdout=${result.stdout}`);
   assert.match(result.stdout, /^ERROR: realtime hata: invalid_api_key/m);
+});
+
+test("TAPAGENT_CHAT_MODELS ile birden çok karar modeli ölçülüp karşılaştırılır ve rapora yazılır", async (t) => {
+  const stub = await startStub({ chatDelayMsByModel: { "deepseek-v4.1-flash": 90, "qwen3.8-flash": 5 } });
+  t.after(() => stub.close());
+  const result = await runProbe({
+    TAPAGENT_API_KEY: "test-key",
+    TAPAGENT_CHAT_MODELS: "deepseek-v4.1-flash, qwen3.8-flash",
+    TAPAGENT_CHAT_URL: stub.chatUrl,
+    TAPAGENT_REALTIME_URL: stub.realtimeUrl,
+    TAPAGENT_SAMPLES: "1"
+  });
+  assert.equal(result.status, 0, `prob başarısız: ${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, /TapAgent gecikme probu \| chat=deepseek-v4\.1-flash,qwen3\.8-flash \| realtime=qwen-audio-3\.0-realtime-plus \| örnek=1/);
+  assert.match(result.stdout, /^chat\[deepseek-v4\.1-flash#1\] ttft=\d+ms total=\d+ms araç=open_app$/m);
+  assert.match(result.stdout, /^chat\[qwen3\.8-flash#1\] ttft=\d+ms total=\d+ms araç=open_app$/m);
+  assert.match(result.stdout, /^chat TTFT \[deepseek-v4\.1-flash\]: median=\d+ms min=\d+ms max=\d+ms n=1$/m);
+  assert.match(result.stdout, /^chat TTFT \[qwen3\.8-flash\]: median=\d+ms min=\d+ms max=\d+ms n=1$/m);
+  assert.match(result.stdout, /^chat model karşılaştırması: qwen3\.8-flash ttft=\d+ms toplam=\d+ms < deepseek-v4\.1-flash ttft=\d+ms toplam=\d+ms$/m);
+  assert.equal(stub.state.chatRequests.length, 2);
+  assert.deepEqual(stub.state.chatRequests.map((request) => request.body.model), ["deepseek-v4.1-flash", "qwen3.8-flash"]);
+
+  const report = JSON.parse(fs.readFileSync(result.reportPath, "utf8"));
+  assert.equal(report.chat.modelComparison.length, 2);
+  assert.equal(report.chat.fastestTtftModel, "qwen3.8-flash");
+  const qwen = report.chat.models["qwen3.8-flash"].ttftMs.median;
+  const deepseek = report.chat.models["deepseek-v4.1-flash"].ttftMs.median;
+  assert.ok(qwen < deepseek, `qwen (${qwen}ms) deepseek'ten (${deepseek}ms) hızlı olmalı`);
+  assert.equal(report.comparison.chatTtftModel, "qwen3.8-flash");
+  assert.equal(report.comparison.chatTtftMedianMs, qwen);
+});
+
+test("TAPAGENT_CHAT_MODELS dörtten fazla model içerirse açıklayıcı ERROR verip 1 ile çıkar", async () => {
+  const result = await runProbe({ TAPAGENT_API_KEY: "test-key", TAPAGENT_CHAT_MODELS: "m1,m2,m3,m4,m5" });
+  assert.equal(result.status, 1, `stdout=${result.stdout}`);
+  assert.match(result.stdout, /^ERROR: TAPAGENT_CHAT_MODELS en fazla 4 model içerebilir/m);
+  assert.equal(result.stderr.trim(), "", `beklenmeyen stderr: ${result.stderr}`);
 });
