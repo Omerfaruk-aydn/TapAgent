@@ -103,6 +103,7 @@ node tools/verify_release.mjs              # GitHub Release v0.1.5: asset indir,
 ## Sürüm 0.1.5
 
 - **Uyandırma yedeği sağlamlaştırıldı:** Cihaz-içi tanıma hiç "hazır" olamadan üst üste 2 hata verirse (ör. Android System Intelligence/AiAi'de Türkçe Superpacks dil paketi yok: `Failed to get language pack from Superpacks for [tr-TR]`) motor artık sonsuz yeniden deneme döngüsünde kalmıyor; sistem tanımasına (`Settings.Secure.VOICE_RECOGNITION_SERVICE`, ör. Speech Services by Google) düşüyor (`WakeRecognizerPolicy.ON_DEVICE_FAILURE_LIMIT = 2`; `WakeRecognizerPolicyTest` 9 test). Seçilen mod komut sonrası dinlemeye dönüşte korunur; hata kodları `TapAgentWake` etiketiyle loglanır.
+- **Cihazda doğrulandı (Redmi Note 10S, MIUI 14 / Android 13):** AiAi'de tr-TR dil paketi olmadığı için motor iki hatadan sonra sistem tanımasına düştü; bildirim "Dinliyor (sistem tanıması): “atlas”" oldu; "atlas" uyandırması + "YouTube'u aç" komutu işlendi (`TRACE kaynak=kısmi ilk_token=1488ms karar+eylem=41611ms toplam=41633ms`; eski YouTube güncelleme ekranı nedeniyle ajan birden çok adım attı, sonucu dürüstçe bildirdi).
 
 ## Sürüm 0.1.4
 
