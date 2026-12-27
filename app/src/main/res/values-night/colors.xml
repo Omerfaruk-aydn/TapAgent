@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ta_primary">#93C5FD</color>
+    <color name="ta_on_primary">#0B2A6B</color>
+    <color name="ta_primary_container">#1E3A8A</color>
+    <color name="ta_on_primary_container">#DBEAFE</color>
+    <color name="ta_secondary">#94A3B8</color>
+    <color name="ta_on_secondary">#0F172A</color>
+    <color name="ta_secondary_container">#1E293B</color>
+    <color name="ta_on_secondary_container">#E2E8F0</color>
+    <color name="ta_surface">#0F172A</color>
+    <color name="ta_on_surface">#E2E8F0</color>
+    <color name="ta_surface_variant">#1E293B</color>
+    <color name="ta_on_surface_variant">#CBD5E1</color>
+    <color name="ta_outline">#64748B</color>
+    <color name="ta_outline_variant">#334155</color>
+    <color name="ta_surface_dim">#0B1220</color>
+    <color name="ta_surface_bright">#1E293B</color>
+    <color name="ta_surface_container_lowest">#0B1220</color>
+    <color name="ta_surface_container_low">#0F172A</color>
+    <color name="ta_surface_container">#131D31</color>
+    <color name="ta_surface_container_high">#16223A</color>
+    <color name="ta_surface_container_highest">#1B2942</color>
+</resources>

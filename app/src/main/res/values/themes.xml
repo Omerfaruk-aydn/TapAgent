@@ -1,19 +1,72 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.TapAgent" parent="Theme.Material3.DayNight.NoActionBar" />
-    <style name="SectionHeading">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">22dp</item>
-        <item name="android:layout_marginBottom">6dp</item>
-        <item name="android:textSize">17sp</item>
-        <item name="android:textStyle">bold</item>
+    <style name="Theme.TapAgent" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ta_primary</item>
+        <item name="colorOnPrimary">@color/ta_on_primary</item>
+        <item name="colorPrimaryContainer">@color/ta_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/ta_on_primary_container</item>
+        <item name="colorSecondary">@color/ta_secondary</item>
+        <item name="colorOnSecondary">@color/ta_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/ta_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/ta_on_secondary_container</item>
+        <item name="colorSurface">@color/ta_surface</item>
+        <item name="colorOnSurface">@color/ta_on_surface</item>
+        <item name="colorSurfaceVariant">@color/ta_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/ta_on_surface_variant</item>
+        <item name="colorOutline">@color/ta_outline</item>
+        <item name="colorOutlineVariant">@color/ta_outline_variant</item>
+        <item name="colorSurfaceDim">@color/ta_surface_dim</item>
+        <item name="colorSurfaceBright">@color/ta_surface_bright</item>
+        <item name="colorSurfaceContainerLowest">@color/ta_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/ta_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/ta_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/ta_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/ta_surface_container_highest</item>
+        <item name="android:colorBackground">@color/ta_surface</item>
+        <item name="android:windowBackground">@color/ta_surface</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/ta_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/ta_light_bars</item>
     </style>
-    <style name="Field">
+
+    <style name="TapAgentSection">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">8dp</item>
-        <item name="android:singleLine">true</item>
-        <item name="android:imeOptions">actionNext</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+    <style name="TapAgentCard" parent="Widget.Material3.CardView.Outlined">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">14dp</item>
+        <item name="cardCornerRadius">20dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardBackgroundColor">?attr/colorSurface</item>
+    </style>
+
+    <style name="TapAgentInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">10dp</item>
+        <item name="boxCornerRadiusTopStart">12dp</item>
+        <item name="boxCornerRadiusTopEnd">12dp</item>
+        <item name="boxCornerRadiusBottomStart">12dp</item>
+        <item name="boxCornerRadiusBottomEnd">12dp</item>
+        <item name="hintEnabled">true</item>
+    </style>
+
+    <style name="TapAgentSwitch">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">15sp</item>
     </style>
 </resources>

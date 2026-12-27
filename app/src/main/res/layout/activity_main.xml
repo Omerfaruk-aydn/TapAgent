@@ -1,214 +1,451 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:background="?android:attr/colorBackground"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textSize="28sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textSize="16sp"
-            android:text="@string/status_stopped" />
-
-        <TextView
-            android:id="@+id/permissionStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:alpha="0.75"
-            android:textSize="13sp" />
+        android:paddingStart="20dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="28dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/startStopButton"
+            <ImageView
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/ta_circle_primary_container"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:padding="10dp"
+                android:src="@drawable/ic_mic"
+                app:tint="?attr/colorOnPrimaryContainer" />
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
                 android:layout_weight="1"
-                android:text="@string/start_listening" />
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/accessibilityButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/accessibility_button" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_name"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/subtitle"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
 
-        <Button
-            android:id="@+id/permissionsButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/permissions_button" />
+        <com.google.android.material.card.MaterialCardView
+            style="@style/TapAgentCard"
+            android:layout_marginTop="18dp">
 
-        <TextView
-            style="@style/SectionHeading"
-            android:text="@string/section_wake" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
 
-        <EditText
-            android:id="@+id/agentNameInput"
-            style="@style/Field"
-            android:hint="@string/agent_name_hint"
-            android:inputType="textPersonName"
-            android:maxLength="24" />
+                <TextView
+                    style="@style/TapAgentSection"
+                    android:text="@string/section_status" />
 
-        <EditText
-            android:id="@+id/wakePrefixInput"
-            style="@style/Field"
-            android:hint="@string/wake_prefix_hint"
-            android:inputType="text"
-            android:maxLength="24" />
+                <TextView
+                    android:id="@+id/statusText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/status_stopped"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/wakePreview"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:alpha="0.75"
-            android:textSize="13sp" />
+                <TextView
+                    android:id="@+id/permissionStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp" />
 
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/chargingOnlySwitch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/charging_only" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="horizontal">
 
-        <TextView
-            style="@style/SectionHeading"
-            android:text="@string/section_token_plan" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/startStopButton"
+                        android:layout_width="0dp"
+                        android:layout_height="56dp"
+                        android:layout_weight="1"
+                        android:text="@string/start_listening"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="16dp"
+                        app:icon="@drawable/ic_mic"
+                        app:iconGravity="textStart"
+                        app:iconPadding="8dp" />
 
-        <EditText
-            android:id="@+id/apiKeyInput"
-            style="@style/Field"
-            android:hint="@string/api_key_hint"
-            android:inputType="textPassword"
-            android:maxLength="200" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/accessibilityButton"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="56dp"
+                        android:layout_marginStart="10dp"
+                        android:text="@string/accessibility_button"
+                        app:cornerRadius="16dp" />
+                </LinearLayout>
 
-        <EditText
-            android:id="@+id/decisionModelInput"
-            style="@style/Field"
-            android:hint="@string/decision_model_hint"
-            android:inputType="textNoSuggestions" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/permissionsButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/permissions_button"
+                    app:cornerRadius="14dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-        <EditText
-            android:id="@+id/realtimeModelInput"
-            style="@style/Field"
-            android:hint="@string/realtime_model_hint"
-            android:inputType="textNoSuggestions" />
+        <com.google.android.material.card.MaterialCardView style="@style/TapAgentCard">
 
-        <EditText
-            android:id="@+id/chatBaseUrlInput"
-            style="@style/Field"
-            android:hint="@string/chat_base_url_hint"
-            android:inputType="textUri" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
 
-        <EditText
-            android:id="@+id/realtimeUrlInput"
-            style="@style/Field"
-            android:hint="@string/realtime_url_hint"
-            android:inputType="textUri" />
+                <TextView
+                    style="@style/TapAgentSection"
+                    android:text="@string/section_wake" />
 
-        <Button
-            android:id="@+id/saveButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="@string/save" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/agentNameLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/agent_name_hint">
 
-        <TextView
-            style="@style/SectionHeading"
-            android:text="@string/section_try" />
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/agentNameInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionNext"
+                        android:inputType="textPersonName"
+                        android:maxLength="24"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
 
-        <EditText
-            android:id="@+id/testCommandInput"
-            style="@style/Field"
-            android:hint="@string/try_hint"
-            android:inputType="text"
-            android:imeOptions="actionSend" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/wakePrefixLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/wake_prefix_hint">
 
-        <Button
-            android:id="@+id/sendTestButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/send_command" />
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/wakePrefixInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionDone"
+                        android:inputType="text"
+                        android:maxLength="24"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
 
-        <TextView
-            style="@style/SectionHeading"
-            android:text="@string/section_custom" />
+                <TextView
+                    android:id="@+id/wakePreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:alpha="0.75"
-            android:text="@string/custom_help"
-            android:textSize="13sp" />
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/chargingOnlySwitch"
+                    style="@style/TapAgentSwitch"
+                    android:text="@string/charging_only" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-        <LinearLayout
-            android:id="@+id/customCommandsContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="vertical" />
+        <com.google.android.material.card.MaterialCardView style="@style/TapAgentCard">
 
-        <EditText
-            android:id="@+id/customPhraseInput"
-            style="@style/Field"
-            android:hint="@string/custom_phrase_hint"
-            android:inputType="text" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
 
-        <Spinner
-            android:id="@+id/actionSpinner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" />
+                <TextView
+                    style="@style/TapAgentSection"
+                    android:text="@string/section_token_plan" />
 
-        <EditText
-            android:id="@+id/customTargetInput"
-            style="@style/Field"
-            android:hint="@string/custom_target_hint"
-            android:inputType="textUri" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/apiKeyLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/api_key_hint"
+                    app:endIconContentDescription="@string/toggle_password"
+                    app:endIconMode="password_toggle">
 
-        <Button
-            android:id="@+id/addCustomButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/add_custom_command" />
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/apiKeyInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionNext"
+                        android:inputType="textPassword"
+                        android:maxLength="200"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
 
-        <TextView
-            style="@style/SectionHeading"
-            android:text="@string/section_last" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/decisionModelLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/decision_model_hint">
 
-        <TextView
-            android:id="@+id/lastTraceText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="13sp"
-            android:alpha="0.8"
-            android:text="@string/no_trace_yet" />
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/decisionModelInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionNext"
+                        android:inputType="textNoSuggestions"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
 
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/realtimeModelLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/realtime_model_hint">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/realtimeModelInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionNext"
+                        android:inputType="textNoSuggestions"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/chatBaseUrlLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/chat_base_url_hint">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/chatBaseUrlInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionNext"
+                        android:inputType="textUri"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/realtimeUrlLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/realtime_url_hint">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/realtimeUrlInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionDone"
+                        android:inputType="textUri"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/saveButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/save"
+                    app:cornerRadius="14dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/TapAgentCard">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    style="@style/TapAgentSection"
+                    android:text="@string/section_agent" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/agentPointerSwitch"
+                    style="@style/TapAgentSwitch"
+                    android:text="@string/agent_pointer_switch" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:lineSpacingExtra="2dp"
+                    android:text="@string/agent_pointer_help"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/TapAgentCard">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    style="@style/TapAgentSection"
+                    android:text="@string/section_try" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/testCommandLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/try_hint">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/testCommandInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionSend"
+                        android:inputType="text"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sendTestButton"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/send_command"
+                    app:cornerRadius="14dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/TapAgentCard">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    style="@style/TapAgentSection"
+                    android:text="@string/section_last" />
+
+                <TextView
+                    android:id="@+id/lastTraceText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="monospace"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView style="@style/TapAgentCard">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    style="@style/TapAgentSection"
+                    android:text="@string/section_custom" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingExtra="2dp"
+                    android:text="@string/custom_help"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:id="@+id/customCommandsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/customPhraseLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/custom_phrase_hint">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/customPhraseInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionNext"
+                        android:inputType="text"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <Spinner
+                    android:id="@+id/actionSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:contentDescription="@string/custom_action_label"
+                    android:minHeight="48dp" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/customTargetLayout"
+                    style="@style/TapAgentInput"
+                    android:hint="@string/custom_target_hint">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/customTargetInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:imeOptions="actionDone"
+                        android:inputType="textUri"
+                        android:singleLine="true" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/addCustomButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/add_custom_command"
+                    app:cornerRadius="14dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 </ScrollView>

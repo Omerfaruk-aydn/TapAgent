@@ -74,4 +74,11 @@
     <string name="busy">Önceki komut hâlâ çalışıyor.</string>
     <string name="start_failed">Dinleme başlatılamadı.</string>
     <string name="generic_error">Hata: %1$s</string>
+    <string name="section_status">Durum</string>
+    <string name="subtitle">Sesle uyandırılan telefon ajanı</string>
+    <string name="section_agent">Ajan</string>
+    <string name="agent_pointer_switch">Ajan işaretçisini göster</string>
+    <string name="agent_pointer_help">Ajan dokunduğunda, kaydırdığında ya da yazdığında ekranda kısa bir işaretçi görünür.</string>
+    <string name="toggle_password">API anahtarını göster veya gizle</string>
+    <string name="custom_action_label">Özel komut eylem türü</string>
 </resources>

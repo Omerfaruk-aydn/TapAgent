@@ -30,7 +30,9 @@ import app.tapagent.data.CustomAction
 import app.tapagent.data.CustomCommand
 import app.tapagent.data.SettingsStore
 import app.tapagent.service.TapAgentService
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputLayout
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
@@ -44,7 +46,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var wakePrefixInput: EditText
     private lateinit var wakePreview: TextView
     private lateinit var chargingOnlySwitch: MaterialSwitch
+    private lateinit var agentPointerSwitch: MaterialSwitch
     private lateinit var apiKeyInput: EditText
+    private lateinit var apiKeyLayout: TextInputLayout
     private lateinit var decisionModelInput: EditText
     private lateinit var realtimeModelInput: EditText
     private lateinit var chatBaseUrlInput: EditText
@@ -99,7 +103,9 @@ class MainActivity : AppCompatActivity() {
         wakePrefixInput = findViewById(R.id.wakePrefixInput)
         wakePreview = findViewById(R.id.wakePreview)
         chargingOnlySwitch = findViewById(R.id.chargingOnlySwitch)
+        agentPointerSwitch = findViewById(R.id.agentPointerSwitch)
         apiKeyInput = findViewById(R.id.apiKeyInput)
+        apiKeyLayout = findViewById(R.id.apiKeyLayout)
         decisionModelInput = findViewById(R.id.decisionModelInput)
         realtimeModelInput = findViewById(R.id.realtimeModelInput)
         chatBaseUrlInput = findViewById(R.id.chatBaseUrlInput)
@@ -147,8 +153,9 @@ class MainActivity : AppCompatActivity() {
         agentNameInput.setText(s.agentName)
         wakePrefixInput.setText(s.wakePrefix)
         chargingOnlySwitch.isChecked = s.listenOnlyWhileCharging
+        agentPointerSwitch.isChecked = s.showAgentPointer
         apiKeyInput.setText("")
-        apiKeyInput.hint = getString(if (store.apiKey().isNotBlank()) R.string.api_key_saved_hint else R.string.api_key_hint)
+        apiKeyLayout.hint = getString(if (store.apiKey().isNotBlank()) R.string.api_key_saved_hint else R.string.api_key_hint)
         decisionModelInput.setText(s.decisionModel)
         realtimeModelInput.setText(s.realtimeModel)
         chatBaseUrlInput.setText(s.chatBaseUrl)
@@ -174,7 +181,8 @@ class MainActivity : AppCompatActivity() {
                 realtimeModel = realtimeModelInput.text.toString().trim(),
                 chatBaseUrl = chatBaseUrlInput.text.toString().trim(),
                 realtimeUrl = realtimeUrlInput.text.toString().trim(),
-                listenOnlyWhileCharging = chargingOnlySwitch.isChecked
+                listenOnlyWhileCharging = chargingOnlySwitch.isChecked,
+                showAgentPointer = agentPointerSwitch.isChecked
             )
         )
         val key = apiKeyInput.text.toString().trim()
@@ -182,6 +190,7 @@ class MainActivity : AppCompatActivity() {
             store.setApiKey(key)
         }
         loadSettingsIntoUi()
+        TapAccessibilityService.instance?.refreshPointerPreference()
         if (TapAgentService.isRunning && store.load().wakeEnabled) {
             try {
                 startService(Intent(this, TapAgentService::class.java).setAction(TapAgentService.ACTION_RELOAD))
@@ -255,6 +264,12 @@ class MainActivity : AppCompatActivity() {
             statusText.text = getString(R.string.status_stopped)
             startStopButton.text = getString(R.string.start_listening)
         }
+        statusText.setTextColor(
+            MaterialColors.getColor(
+                statusText,
+                if (listening) com.google.android.material.R.attr.colorPrimary else com.google.android.material.R.attr.colorOnSurface
+            )
+        )
         permissionStatus.text = getString(
             R.string.permission_summary,
             mark(hasMic()),
@@ -328,7 +343,10 @@ class MainActivity : AppCompatActivity() {
         if (commands.isEmpty()) {
             val empty = TextView(this).apply {
                 text = getString(R.string.no_custom_commands)
-                setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray))
+                textSize = 14f
+                setTextColor(
+                    MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.GRAY)
+                )
             }
             customCommandsContainer.addView(empty)
             return
