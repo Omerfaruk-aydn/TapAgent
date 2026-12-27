@@ -5,7 +5,7 @@ Kullanıcı Ayarlardan ajana bir isim verir (varsayılan "Ahmet", ön ek "hey").
 ## Kararlar
 
 - **Vosk kaldırıldı.** APK'ya model gömülmez, 35 MB indirme ve ek bakım yoktur.
-- **Uyandırma:** Android'in kendi konuşma tanıması (`SpeechRecognizer`, tr-TR, kısmi sonuçlar): önce cihaz-içi çevrimdışı tanıma (`createOnDeviceSpeechRecognizer`, `EXTRA_PREFER_OFFLINE`); cihaz-içi tanıma yoksa, oluşturulamazsa ya da Türkçe dil hatası verirse sistem tanımasına (`createSpeechRecognizer`) düşülür. Manifestte Android 11+ paket görünürlüğü için `android.speech.RecognitionService` `<queries>` girdisi vardır. Model zaten işletim sisteminin tanıma servisindedir; uygulama yalnızca sürekli tanıma oturumlarını yönetir ve metni kendi eşleştiricisinden geçirir.
+- **Uyandırma:** Android'in kendi konuşma tanıması (`SpeechRecognizer`, tr-TR, kısmi sonuçlar): önce cihaz-içi çevrimdışı tanıma (`createOnDeviceSpeechRecognizer`, `EXTRA_PREFER_OFFLINE`); cihaz-içi tanıma yoksa, oluşturulamazsa, Türkçe dil hatası verirse ya da hiç hazır olamadan üst üste hata verirse (ör. dil paketi yok) sistem tanımasına (`createSpeechRecognizer`) düşülür. Manifestte Android 11+ paket görünürlüğü için `android.speech.RecognitionService` `<queries>` girdisi vardır. Model zaten işletim sisteminin tanıma servisindedir; uygulama yalnızca sürekli tanıma oturumlarını yönetir ve metni kendi eşleştiricisinden geçirir.
 - **Uyandıktan sonra ASR:** Qwen-Audio-Realtime (`qwen-audio-3.0-realtime-plus`) Token Plan WebSocket üzerinden. Çıktı yalnızca metindir; VAD kapalıdır, kaydı uygulamanın enerji VAD'ı keser ve commit atar.
 - **Karar:** `deepseek-v4.1-flash`, akışlı, `enable_thinking: false`, araç çağrılarıyla. İlk dikey dilimde uyandırma sonrası tek ses modeli bütçeyi korumak için sessiz modda çalışır; sesli yanıt (TTS) sonraki sürümdedir.
 - **Uçlar:** `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` (sohbet), `wss://token-plan.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime` (ses). Ayarlardan değiştirilebilir.
@@ -33,7 +33,7 @@ Mikrofon (sürekli, ön plan servisi "microphone")
 | --- | --- |
 | `wake/WakePhrase.kt` | Türkçe normalizasyon (İ/I, aksan, noktalama), ön ek + isim eşleşmesi, küçük yazım hatası toleransı (Levenshtein), kalan komutu ayırma |
 | `wake/WakeGate.kt` | Kısmi/final sonuçlardan COMMAND / CAPTURE / WAIT kararı; 1200 ms sessizlik ve 1500 ms duraklama eşikleri |
-| `wake/SpeechWakeEngine.kt`, `wake/WakeRecognizerPolicy.kt` | Cihaz-içi tanıma önceliği, sistem tanıması yedeği, kısmi sonuç, hata sonrası artan gecikmeyle yeniden başlatma, durum bildirimi (`listening` / `listening_system`) |
+| `wake/SpeechWakeEngine.kt`, `wake/WakeRecognizerPolicy.kt` | Cihaz-içi tanıma önceliği, sistem tanıması yedeği (dil hatası ya da üst üste 2 hata), kısmi sonuç, hata sonrası artan gecikmeyle yeniden başlatma, durum bildirimi (`listening` / `listening_system`) |
 | `audio/PcmRecorder.kt`, `EnergyVad.kt`, `CommandCapture.kt` | Komut kaydı, konuşma başı/sonu, realtime oturumuna akış ve commit |
 | `net/RealtimeAsrClient.kt`, `RealtimeProtocol.kt` | Token Plan WebSocket oturumu, olay ayrıştırma, 8 s transkript bekleme |
 | `net/DecisionClient.kt`, `DecisionProtocol.kt` | SSE akışı, araç çağrısı birleştirme, ilk token işareti |
@@ -50,7 +50,7 @@ Mikrofon (sürekli, ön plan servisi "microphone")
 - `RECORD_AUDIO`, `POST_NOTIFICATIONS` (Android 13+), `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `INTERNET`, `ANSWER_PHONE_CALLS`.
 - Android 12+ arka plan mikrofon başlatmayı kısıtlar: servis uygulama ön plandayken başlatılır, sonra arka planda sürer. Bildirimden "Duraklat" ile durdurulur.
 - Üretici pil kısıtları (Xiaomi/Huawei/Samsung) için ayarlarda yönlendirme vardır.
-- Cihaz-içi tanıma Türkçe desteklemiyorsa sistem tanıması varsa ona düşülür (bildirimde `Dinliyor (sistem tanıması)`); iki yol da yoksa motor `STATE_LANGUAGE` / `STATE_UNAVAILABLE` bildirir; uygulama sessizce başarısız olmaz.
+- Cihaz-içi tanıma Türkçe desteklemiyorsa ya da üst üste 2 hata verirse sistem tanıması varsa ona düşülür (bildirimde `Dinliyor (sistem tanıması)`); iki yol da yoksa motor `STATE_LANGUAGE` / `STATE_UNAVAILABLE` bildirir; uygulama sessizce başarısız olmaz.
 
 ## Gizlilik
 

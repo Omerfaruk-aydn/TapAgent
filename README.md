@@ -2,7 +2,7 @@
 
 **Cebindeki sesli telefon ajanı.** "Hey Ahmet, YouTube'u aç" dersin; telefon seni dinler, komutu anlar, ajan ekranda senin yerine dokunur, yazar, kaydırır.
 
-TapAgent, Android 12+ (API 31) telefonlarda çalışan açık kaynak bir ajandır. Uyandırma kelimesi **cihazın kendi konuşma tanımasıyla, model indirmeden** aranır: önce cihaz-içi (çevrimdışı) tanıma denenir; cihaz-içi tanıma yoksa, oluşturulamazsa ya da Türkçe dil hatası verirse cihazın sistem tanımasına düşülür. Uyandıktan sonra komut Alibaba Token Plan'ın gerçek zamanlı ses modelinden geçer, kararı `deepseek-v4.1-flash` verir, eylemleri Android erişilebilirlik servisi uygular. Hesap girişi yoktur; tek bir Token Plan API anahtarı yeterlidir.
+TapAgent, Android 12+ (API 31) telefonlarda çalışan açık kaynak bir ajandır. Uyandırma kelimesi **cihazın kendi konuşma tanımasıyla, model indirmeden** aranır: önce cihaz-içi (çevrimdışı) tanıma denenir; cihaz-içi tanıma yoksa, oluşturulamazsa, Türkçe dil hatası verirse ya da üst üste hata verirse cihazın sistem tanımasına düşülür. Uyandıktan sonra komut Alibaba Token Plan'ın gerçek zamanlı ses modelinden geçer, kararı `deepseek-v4.1-flash` verir, eylemleri Android erişilebilirlik servisi uygular. Hesap girişi yoktur; tek bir Token Plan API anahtarı yeterlidir.
 
 ## Nasıl çalışır
 
@@ -51,7 +51,7 @@ Ayarlar ekranından değiştirilebilenler:
 - Ekran eylemleri için **TapAgent Controls** erişilebilirlik servisi açılmalıdır.
 - Uyandırma ön plan servisindedir; Android 12+ arka planda mikrofon başlatmayı kısıtlar, servis uygulama ön plandayken başlatılır.
 - Xiaomi/Huawei/Samsung gibi üreticiler arka plan servisini kısabilir; pil optimizasyonu kapatma adımları ayarlar ekranında anlatılır.
-- Manifestte Android 11+ paket görünürlüğü için `<queries>` içinde `android.speech.RecognitionService` vardır. Cihazda cihaz-içi (çevrimdışı) tanıma varsa o kullanılır; yoksa ya da Türkçe dil paketi eksikse cihazın sistem tanımasına düşülür (bildirimde "sistem tanıması" yazar, ağ kullanabilir). Cihazda hiç konuşma tanıma servisi yoksa uygulama "Cihazda konuşma tanıma servisi yok" durumunu gösterir.
+- Manifestte Android 11+ paket görünürlüğü için `<queries>` içinde `android.speech.RecognitionService` vardır. Cihazda cihaz-içi (çevrimdışı) tanıma varsa o kullanılır; yoksa, Türkçe dil paketi eksikse ya da cihaz-içi tanıma üst üste hata veriyorsa cihazın sistem tanımasına düşülür (bildirimde "sistem tanıması" yazar, ağ kullanabilir). Cihazda hiç konuşma tanıma servisi yoksa uygulama "Cihazda konuşma tanıma servisi yok" durumunu gösterir.
 
 ## Gizlilik
 
@@ -94,11 +94,15 @@ node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata
 node --test tools/latency_probe.redteam.test.mjs  # prob sertleştirme: hatalı girdi, askıda kalan sunucu, sorgu parametreli URL
 node --test tools/latency_probe.redteam2.test.mjs  # prob ikinci kırmızı takım: commit sonrası kapanan realtime soketi, sessiz askı
 node --test tools/latency_probe.redteam3.test.mjs  # prob üçüncü kırmızı takım: düz metin hata, null çerçeve, #fragment, close el sıkışması
-node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.4 etiketi, belgeler
-node tools/verify_release.mjs              # GitHub Release v0.1.4: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.5 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.1.5: asset indir, SHA-256 karşılaştır, apksigner --print-certs
 ```
 
 `tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
+
+## Sürüm 0.1.5
+
+- **Uyandırma yedeği sağlamlaştırıldı:** Cihaz-içi tanıma hiç "hazır" olamadan üst üste 2 hata verirse (ör. Android System Intelligence/AiAi'de Türkçe Superpacks dil paketi yok: `Failed to get language pack from Superpacks for [tr-TR]`) motor artık sonsuz yeniden deneme döngüsünde kalmıyor; sistem tanımasına (`Settings.Secure.VOICE_RECOGNITION_SERVICE`, ör. Speech Services by Google) düşüyor (`WakeRecognizerPolicy.ON_DEVICE_FAILURE_LIMIT = 2`; `WakeRecognizerPolicyTest` 9 test). Seçilen mod komut sonrası dinlemeye dönüşte korunur; hata kodları `TapAgentWake` etiketiyle loglanır.
 
 ## Sürüm 0.1.4
 
