@@ -155,7 +155,9 @@ class MainActivity : AppCompatActivity() {
         chargingOnlySwitch.isChecked = s.listenOnlyWhileCharging
         agentPointerSwitch.isChecked = s.showAgentPointer
         apiKeyInput.setText("")
-        apiKeyLayout.hint = getString(if (store.apiKey().isNotBlank()) R.string.api_key_saved_hint else R.string.api_key_hint)
+        val hasKey = store.apiKey().isNotBlank()
+        apiKeyLayout.hint = getString(if (hasKey) R.string.api_key_saved_hint else R.string.api_key_hint)
+        apiKeyLayout.helperText = if (hasKey) getString(R.string.api_key_saved_help) else null
         decisionModelInput.setText(s.decisionModel)
         realtimeModelInput.setText(s.realtimeModel)
         chatBaseUrlInput.setText(s.chatBaseUrl)

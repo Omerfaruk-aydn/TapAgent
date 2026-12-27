@@ -10,7 +10,7 @@
     <string name="permission_summary">Mikrofon %1$s · Bildirim %2$s · Arama %3$s · Erişilebilirlik %4$s</string>
     <string name="section_wake">Uyandırma</string>
     <string name="agent_name_hint">Ajan adı (ör. Ahmet)</string>
-    <string name="wake_prefix_hint">Ön ek (ör. hey; boş bırakılırsa yalnızca ad)</string>
+    <string name="wake_prefix_hint">Ön ek (ör. hey)</string>
     <string name="wake_preview">Uyandırma ifadesi: “%1$s”</string>
     <string name="wake_preview_empty">Uyandırma ifadesi boş: en az bir ad girin.</string>
     <string name="charging_only">Sadece şarjdayken dinle</string>
@@ -59,7 +59,9 @@
     <string name="notif_waiting_charge">Şarj bekleniyor…</string>
     <string name="notif_waiting_charge_desc">Sadece şarjdayken dinle açık. Şarja takınca dinlemeye başlar.</string>
     <string name="notif_stop">Durdur</string>
-    <string name="api_key_saved_hint">API anahtarı kayıtlı (değiştirmek için yenisini yazın)</string>
+    <string name="api_key_saved_hint">API anahtarı kayıtlı</string>
+    <string name="api_key_saved_help">Değiştirmek için yeni anahtar yazıp Kaydet\'e basın.</string>
+    <string name="custom_action_title">Eylem türü</string>
     <string name="permissions_all_granted">Tüm izinler tamam</string>
     <string name="notif_woke">Uyandı, komut alınıyor…</string>
     <string name="notif_working">İşleniyor: “%1$s”</string>
