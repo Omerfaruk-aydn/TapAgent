@@ -223,6 +223,18 @@ function realtimeUrl() {
   return parsed.toString();
 }
 
+function realtimeSessionUpdate() {
+  return JSON.stringify({
+    type: "session.update",
+    session: {
+      modalities: ["text"],
+      input_audio_format: "pcm",
+      turn_detection: null,
+      instructions: "Sadece kullanıcının söylediği komutu kelimesi kelimesine yazıya dök. Yanıt verme, yorum yapma, açıklama ekleme."
+    }
+  });
+}
+
 function realtimeProbe(pcmSource) {
   const url = realtimeUrl();
   return new Promise((resolve, reject) => {
@@ -254,7 +266,14 @@ function realtimeProbe(pcmSource) {
       closeSocket(error ? "hata" : "tamamlandı");
       if (error) reject(error); else resolve(value);
     };
-    ws.addEventListener("open", () => { openedAt = performance.now(); });
+    ws.addEventListener("open", () => {
+      openedAt = performance.now();
+      try {
+        ws.send(realtimeSessionUpdate());
+      } catch (error) {
+        finish(null, new Error(`realtime oturum isteği gönderilemedi: ${error.message}`));
+      }
+    });
     ws.addEventListener("error", () => finish(null, new Error("realtime WebSocket bağlanamadı")));
     ws.addEventListener("message", (event) => {
       let json;

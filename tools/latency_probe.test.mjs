@@ -101,6 +101,7 @@ async function startStub(options = {}) {
     wsHeaders: null,
     wsUrl: null,
     appends: 0,
+    sessionUpdates: 0,
     commits: 0,
     sockets: new Set()
   };
@@ -162,7 +163,7 @@ async function startStub(options = {}) {
       sendFrame(socket, 0x1, JSON.stringify({ type: "error", error: { code: options.wsError } }));
       return;
     }
-    sendFrame(socket, 0x1, JSON.stringify({ type: "session.updated" }));
+    sendFrame(socket, 0x1, JSON.stringify({ type: "session.created" }));
     let buffer = Buffer.alloc(0);
     socket.on("data", (chunk) => {
       buffer = Buffer.concat([buffer, chunk]);
@@ -174,6 +175,10 @@ async function startStub(options = {}) {
           if (frame.opcode !== 0x1) continue;
           let message;
           try { message = JSON.parse(frame.payload.toString("utf8")); } catch { continue; }
+          if (message.type === "session.update") {
+            state.sessionUpdates++;
+            sendFrame(socket, 0x1, JSON.stringify({ type: "session.updated" }));
+          }
           if (message.type === "input_audio_buffer.append") state.appends++;
           if (message.type === "input_audio_buffer.commit") {
             state.commits++;
@@ -248,6 +253,7 @@ test("anahtarlı çalıştırma sahte sunuculara karşı chat ve realtime sayıl
   assert.equal(stub.state.wsHeaders.authorization, "Bearer test-key");
   assert.equal(stub.state.wsUrl, "/realtime?model=qwen-audio-3.0-realtime-plus");
   assert.ok(stub.state.appends > 0, "ses parçası gitmedi");
+  assert.equal(stub.state.sessionUpdates, 1, "probe session.update göndermedi");
   assert.equal(stub.state.commits, 1);
 
   assert.match(result.stdout, /^rapor: .*/m);
