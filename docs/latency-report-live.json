@@ -1,0 +1,102 @@
+{
+  "tool": "tapagent-latency-probe",
+  "createdAt": "2026-12-27T19:20:35.579Z",
+  "samples": 3,
+  "realtimeSamples": 2,
+  "targetMs": {
+    "min": 1000,
+    "max": 1400
+  },
+  "endpoints": {
+    "chat": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+    "realtime": "wss://token-plan.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime"
+  },
+  "chat": {
+    "models": {
+      "deepseek-v4.1-flash": {
+        "ttftMs": {
+          "median": 827,
+          "min": 380,
+          "max": 1179,
+          "n": 3
+        },
+        "totalMs": {
+          "median": 921,
+          "min": 475,
+          "max": 1273,
+          "n": 3
+        },
+        "runs": [
+          {
+            "ttft": 1179,
+            "total": 1273,
+            "toolName": "open_app"
+          },
+          {
+            "ttft": 827,
+            "total": 921,
+            "toolName": "open_app"
+          },
+          {
+            "ttft": 380,
+            "total": 475,
+            "toolName": "open_app"
+          }
+        ]
+      }
+    },
+    "modelComparison": [
+      {
+        "model": "deepseek-v4.1-flash",
+        "ttftMedianMs": 827,
+        "totalMedianMs": 921
+      }
+    ],
+    "fastestTtftModel": "deepseek-v4.1-flash"
+  },
+  "realtime": {
+    "model": "qwen-audio-3.0-realtime-plus",
+    "connectMs": {
+      "median": 194,
+      "min": 190,
+      "max": 198,
+      "n": 2
+    },
+    "readyMs": {
+      "median": 493,
+      "min": 491,
+      "max": 494,
+      "n": 2
+    },
+    "transcriptMs": {
+      "median": 616,
+      "min": 553,
+      "max": 678,
+      "n": 2
+    },
+    "runs": [
+      {
+        "connect": 198,
+        "ready": 494,
+        "transcript": 678,
+        "event": "completed",
+        "text": ""
+      },
+      {
+        "connect": 190,
+        "ready": 491,
+        "transcript": 553,
+        "event": "completed",
+        "text": ""
+      }
+    ]
+  },
+  "comparison": {
+    "formula": "realtime commit→transkript medyanı + en hızlı chat TTFT medyanı (uyanış sonrası alt sınır; cihaz-içi uyandırma ve araç yürütme süresi dahil değil)",
+    "realtimeTranscriptMedianMs": 616,
+    "chatTtftMedianMs": 827,
+    "chatTtftModel": "deepseek-v4.1-flash",
+    "estimatedPostWakeMinMs": 1443,
+    "meetsTargetMax": false
+  }
+}
