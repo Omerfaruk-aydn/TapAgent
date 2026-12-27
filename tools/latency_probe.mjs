@@ -18,22 +18,48 @@ const REPORT_PATH = process.env.TAPAGENT_REPORT || "latency-report.json";
 const TARGET_MIN_MS = 1000;
 const TARGET_MAX_MS = 1400;
 const MAX_CHAT_MODELS = 4;
+const EXIT_FALLBACK_MS = 1500;
+
+class ProbeExit extends Error {}
 
 function fail(message) {
-  console.log(`ERROR: ${message}`);
-  process.exit(1);
+  throw new ProbeExit(message);
 }
 
-function exitAfterFlush() {
-  // Ölçüm bitti; sunucu close el sıkışmasına cevap vermese bile süreç takılı kalmasın.
-  let done = false;
-  const finish = () => {
-    if (done) return;
-    done = true;
-    process.exit(0);
-  };
-  process.stdout.write("", finish);
-  setTimeout(finish, 250).unref();
+const liveSockets = new Set();
+
+function closeLiveSockets() {
+  for (const ws of liveSockets) {
+    try {
+      ws.close();
+    } catch (error) {
+      console.log(`uyarı: realtime soketi kapatılamadı (çıkış): ${error.message}`);
+    }
+  }
+}
+
+function stopDispatcher() {
+  // undici'nin global keep-alive bağlantıları olay döngüsünü açık tutabilir; kapatınca süreç kendiliğinden biter.
+  const dispatcher = globalThis[Symbol.for("undici.globalDispatcher.1")];
+  if (dispatcher && typeof dispatcher.destroy === "function") {
+    try {
+      Promise.resolve(dispatcher.destroy()).catch((error) => {
+        console.log(`uyarı: HTTP bağlantıları kapatılamadı: ${error.message}`);
+      });
+    } catch (error) {
+      console.log(`uyarı: HTTP bağlantıları kapatılamadı: ${error.message}`);
+    }
+  }
+}
+
+function shutdown(code) {
+  // Çıkışta doğrudan process.exit() çağırmak Windows'ta libuv async handle kapanırken nadiren
+  // süreci çökertiyor (UV_HANDLE_CLOSING assertion). Açık soketleri kapatıp olay döngüsünün
+  // boşalmasını bekleriz; yalnızca sunucu close el sıkışmasına cevap vermezse süre zorlanır.
+  closeLiveSockets();
+  stopDispatcher();
+  process.exitCode = code;
+  setTimeout(() => process.exit(code), EXIT_FALLBACK_MS).unref();
 }
 
 function parseSamples(raw) {
@@ -60,15 +86,6 @@ function parseChatModels(raw, fallback) {
   }
   return [...new Set(models)];
 }
-
-const SAMPLES = parseSamples(process.env.TAPAGENT_SAMPLES || "3");
-
-if (!API_KEY) {
-  console.log("ERROR: TAPAGENT_API_KEY ortam değişkeni tanımlı değil; prob çalıştırılmadı.");
-  process.exit(1);
-}
-
-const CHAT_MODELS = parseChatModels(process.env.TAPAGENT_CHAT_MODELS, CHAT_MODEL);
 
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -188,17 +205,6 @@ function tonePcm(ms) {
   return out;
 }
 
-let pcmSource;
-if (process.env.TAPAGENT_PCM) {
-  try {
-    pcmSource = fs.readFileSync(process.env.TAPAGENT_PCM);
-  } catch (error) {
-    fail(`TAPAGENT_PCM dosyası okunamadı (${process.env.TAPAGENT_PCM}): ${error.message}`);
-  }
-} else {
-  pcmSource = tonePcm(700);
-}
-
 function errorText(error) {
   if (typeof error === "string") return error.trim();
   if (error && typeof error === "object") {
@@ -217,7 +223,7 @@ function realtimeUrl() {
   return parsed.toString();
 }
 
-function realtimeProbe() {
+function realtimeProbe(pcmSource) {
   const url = realtimeUrl();
   return new Promise((resolve, reject) => {
     const started = performance.now();
@@ -225,6 +231,8 @@ function realtimeProbe() {
     let commitAt = null;
     let sessionReady = false;
     const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${API_KEY}` } });
+    liveSockets.add(ws);
+    ws.addEventListener("close", () => liveSockets.delete(ws));
     const closeSocket = (reason) => {
       try {
         ws.close();
@@ -290,7 +298,20 @@ function realtimeProbe() {
   });
 }
 
-try {
+async function main() {
+  const SAMPLES = parseSamples(process.env.TAPAGENT_SAMPLES || "3");
+  if (!API_KEY) fail("TAPAGENT_API_KEY ortam değişkeni tanımlı değil; prob çalıştırılmadı.");
+  const CHAT_MODELS = parseChatModels(process.env.TAPAGENT_CHAT_MODELS, CHAT_MODEL);
+  let pcmSource;
+  if (process.env.TAPAGENT_PCM) {
+    try {
+      pcmSource = fs.readFileSync(process.env.TAPAGENT_PCM);
+    } catch (error) {
+      fail(`TAPAGENT_PCM dosyası okunamadı (${process.env.TAPAGENT_PCM}): ${error.message}`);
+    }
+  } else {
+    pcmSource = tonePcm(700);
+  }
   console.log(`TapAgent gecikme probu | chat=${CHAT_MODELS.join(",")} | realtime=${REALTIME_MODEL} | örnek=${SAMPLES}`);
   const chat = { models: {}, modelComparison: [], fastestTtftModel: CHAT_MODELS[0] };
   for (const model of CHAT_MODELS) {
@@ -328,7 +349,7 @@ try {
   const transcriptTimes = [];
   const realtimeRuns = [];
   for (let i = 0; i < Math.min(SAMPLES, 2); i++) {
-    const result = await realtimeProbe();
+    const result = await realtimeProbe(pcmSource);
     connectTimes.push(result.connect);
     readyTimes.push(result.ready);
     transcriptTimes.push(result.transcript);
@@ -379,7 +400,11 @@ try {
     fail(`rapor yazılamadı (${REPORT_PATH}): ${error.message}`);
   }
   console.log(`rapor: ${REPORT_PATH}`);
-  exitAfterFlush();
-} catch (error) {
-  fail(error && error.message ? error.message : String(error));
+  shutdown(0);
 }
+
+main().catch((error) => {
+  const message = error instanceof ProbeExit ? error.message : (error && error.message ? error.message : String(error));
+  console.log(`ERROR: ${message}`);
+  shutdown(1);
+});
