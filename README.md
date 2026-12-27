@@ -42,7 +42,7 @@ Ayarlar ekranından değiştirilebilenler:
 - **Token Plan API anahtarı:** Android Keystore'daki AES-GCM anahtarıyla şifrelenip saklanır (düz metin değil).
 - **Modeller ve uç noktalar:** karar modeli (`deepseek-v4.1-flash`), gerçek zamanlı model (`qwen-audio-3.0-realtime-plus`), sohbet tabanı ve WebSocket adresi.
 - **Dinleme:** uyandırma aç/kapa, sadece şarjdayken dinle.
-- **Ekran ajanı:** en çok adım sayısı (1-20, varsayılan 8).
+- **Ekran ajanı:** en çok adım sayısı (1-20, varsayılan 8); ajan dokunduğunda, kaydırdığında, yazdığında ya da tuşa bastığında ekranda kısa bir işaretçi gösteren **Ajan işaretçisini göster** anahtarı (varsayılan açık).
 - **Özel komutlar:** yerelde eşleşen "şunu söyle → uygulamayı/adresi aç" kuralları; eklenip silinebilir, API harcamaz.
 
 ## İzinler ve cihaz kısıtları
@@ -94,11 +94,21 @@ node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata
 node --test tools/latency_probe.redteam.test.mjs  # prob sertleştirme: hatalı girdi, askıda kalan sunucu, sorgu parametreli URL
 node --test tools/latency_probe.redteam2.test.mjs  # prob ikinci kırmızı takım: commit sonrası kapanan realtime soketi, sessiz askı
 node --test tools/latency_probe.redteam3.test.mjs  # prob üçüncü kırmızı takım: düz metin hata, null çerçeve, #fragment, close el sıkışması
-node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.5 etiketi, belgeler
-node tools/verify_release.mjs              # GitHub Release v0.1.5: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.6 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.1.6: asset indir, SHA-256 karşılaştır, apksigner --print-certs
 ```
 
 `tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
+
+## Sürüm 0.1.6
+
+- **Ajan işaretçisi ("ajan mause"):** Ekran ajanı dokunduğunda, kaydırdığında, yazdığında ya da tuş bastığında ekranda görsel geri bildirim görünür: dokunmada büyüyüp solan halka, kaydırmada ease-out ilerleyen çizgi, yazma/tuş eylemlerinde kısa rozet ("Yazıyor", "Geri", "Ana ekran", "Son uygulamalar"). İşaretçi `TYPE_ACCESSIBILITY_OVERLAY` penceresinde çizilir; dokunulamaz, odaklanamaz; `reduceMotion` açıksa ölçek büyümez. Ayarlardan **Ajan işaretçisini göster** (varsayılan açık) ile kapatılabilir. `AgentPointerModel` (10 test) saf ve zaman tabanlıdır.
+- **Uygulama içi UI/UX yenileme:** Materyal 3 açık/koyu renk token'ları (`values/colors.xml`, `values-night/colors.xml`, `themes.xml`) ile kart düzeni: DURUM (tam genişlik **Dinlemeyi Başlat** + Erişilebilirlik/İzinleri tamamla), UYANDIRMA, ALİBABA TOKEN PLAN (outlined alanlar, API anahtarı kayıtlıyken yardımcı metin), AJAN, KOMUT DENE, SON ÖLÇÜM (monospace), ÖZEL KOMUTLAR (Eylem türü etiketi). Mevcut view ID'leri korundu; 48dp+ dokunma hedefleri; durum metni dinlerken `colorPrimary` ile renklenir.
+- **AI backend profesyonelleştirme:** Karar modeline her turda yalnızca en güncel ekran görüntüsü gider (önceki `image_url`'li mesajlar `messages`'tan çıkarılır; bağlam şişmesi biter); `DecisionClient` geçici hata/5xx/429'da kısa bekleme sonrası bir kez yeniden dener; her tur `TapAgent` etiketiyle `tur=… süre=…ms çağrılar=…` olarak loglanır (içerik/anahtar sızmaz); `open_url` de hızlı yola katıldı.
+- **Hızlı yol:** Tek araç çağrılı turda `open_app`, `open_url` ya da `answer_call` başarılıysa ikinci model turu ve ekran görüntüsü beklenmez; sonuç doğrudan "<Uygulama> açıldı." / "Bağlantı açıldı." / "Arama cevaplandı." özetiyle döner (`TapAgentFastPathTest` 9 test).
+- **Gecikme probu + canlı ölçüm:** Prob realtime soketinde `session.update` el sıkışmasını `RealtimeProtocol.sessionUpdate()` gövdesiyle yapar; canlı Token Plan ölçümü `docs/LATENCY.md` ve sanitize rapor `docs/latency-report-live.json` olarak kayıtlıdır.
+- **Cihazda doğrulandı (Redmi Note 10S, MIUI 14 / Android 13):** v0.1.6 güncelleme kurulumu; açık/koyu tema ekran görüntüleri; "Komut dene" ile "google ac" → Google uygulaması açıldı; logcat: `tur=1 süre=1557ms çağrılar=open_app`, `TRACE kaynak=yazılı ilk_token=1518ms karar+eylem=1871ms toplam=1890ms` (çok turlu akışta ~3,1 sn idi).
+- Testler: 119 birim testi (29 suite), 17 Node prob testi.
 
 ## Sürüm 0.1.5
 
