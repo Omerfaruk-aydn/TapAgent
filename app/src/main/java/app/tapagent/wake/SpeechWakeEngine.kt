@@ -9,11 +9,13 @@ import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 
 /**
  * Uyandırma ifadesini cihazın kendi konuşma tanımasıyla sürekli dinler.
- * Önce cihaz-içi (çevrimdışı) tanıma kullanılır; cihaz-içi tanıma yoksa ya da dil paketi eksikse
- * sistem tanımasına düşülür. Model APK'ya girmez; tanıma işletim sisteminin servisinde yapılır.
+ * Önce cihaz-içi (çevrimdışı) tanıma kullanılır; cihaz-içi tanıma yoksa, dil paketi eksikse
+ * ya da üst üste hata veriyorsa sistem tanımasına düşülür. Model APK'ya girmez; tanıma işletim
+ * sisteminin servisinde yapılır.
  * Uyandırma duyulunca onDecision çağrılır ve motor duraklar; servis komut bitince start() ile devam ettirir.
  */
 class SpeechWakeEngine(
@@ -46,7 +48,6 @@ class SpeechWakeEngine(
             cancelRestart()
             gate.reset()
             destroyRecognizer()
-            mode = null
         }
     }
 
@@ -100,6 +101,11 @@ class SpeechWakeEngine(
                 return
             }
         }
+        if (chosen == WakeRecognizerMode.SYSTEM && !systemAvailable) {
+            desired = false
+            onState(STATE_UNAVAILABLE)
+            return
+        }
         var rec = createRecognizer(chosen)
         if (rec == null && chosen == WakeRecognizerMode.ON_DEVICE && systemAvailable) {
             // Cihaz-içi tanıma oluşturulamadı; sistem tanımasına düş.
@@ -107,11 +113,6 @@ class SpeechWakeEngine(
             rec = createRecognizer(chosen)
         }
         if (rec == null) {
-            if (chosen == WakeRecognizerMode.SYSTEM && !systemAvailable) {
-                desired = false
-                onState(STATE_UNAVAILABLE)
-                return
-            }
             scheduleRestart(1500)
             return
         }
@@ -248,24 +249,31 @@ class SpeechWakeEngine(
                 onState(STATE_PERMISSION)
                 return
             }
+            val quiet = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
             val languageError = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
                 error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+            if (!quiet) consecutiveErrors++
+            val current = mode
+            if (current != null && WakeRecognizerPolicy.shouldFallBackToSystem(
+                    current,
+                    languageError = languageError,
+                    systemAvailable = isSystemRecognitionAvailable(),
+                    consecutiveFailures = consecutiveErrors
+                )
+            ) {
+                // Cihaz-içi tanıma çalışmıyor (dil paketi yok ya da oturum üst üste hata veriyor):
+                // sistem tanımasına düş. Sistem yedeği ağ kullanabilir.
+                Log.i(TAG, "uyandırma: cihaz-içi tanıma hatası (kod=$error), sistem tanımasına düşülüyor")
+                mode = WakeRecognizerMode.SYSTEM
+                consecutiveErrors = 0
+                gate.reset()
+                destroyRecognizer()
+                if (desired) scheduleRestart(0)
+                return
+            }
             if (languageError) {
-                val current = mode
-                if (current != null && WakeRecognizerPolicy.shouldFallBackToSystem(
-                        current,
-                        languageError = true,
-                        systemAvailable = isSystemRecognitionAvailable()
-                    )
-                ) {
-                    // Cihaz-içi dil paketi yok/eksik: sistem tanımasına düş.
-                    mode = WakeRecognizerMode.SYSTEM
-                    consecutiveErrors = 0
-                    gate.reset()
-                    destroyRecognizer()
-                    if (desired) scheduleRestart(0)
-                    return
-                }
+                Log.i(TAG, "uyandırma: dil hatası (kod=$error, mod=$current)")
                 desired = false
                 destroyRecognizer()
                 onState(STATE_LANGUAGE)
@@ -273,12 +281,11 @@ class SpeechWakeEngine(
             }
             destroyRecognizer()
             if (!desired) return
-            val quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
             if (quiet) {
                 consecutiveErrors = 0
                 scheduleRestart(QUIET_RESTART_MS)
             } else {
-                consecutiveErrors++
+                Log.i(TAG, "uyandırma: hata (kod=$error, mod=$current, ardışık=$consecutiveErrors)")
                 scheduleRestart(minOf(3000L, 250L * (1L shl minOf(consecutiveErrors, 4))))
             }
         }
@@ -287,6 +294,7 @@ class SpeechWakeEngine(
     }
 
     companion object {
+        private const val TAG = "TapAgentWake"
         const val STATE_LISTENING = "listening"
         const val STATE_LISTENING_SYSTEM = "listening_system"
         const val STATE_WOKE = "woke"

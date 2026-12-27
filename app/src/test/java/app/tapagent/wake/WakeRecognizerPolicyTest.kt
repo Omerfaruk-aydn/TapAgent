@@ -72,4 +72,48 @@ class WakeRecognizerPolicyTest {
             )
         )
     }
+
+    @Test
+    fun cihazIciArdisikHatalardaSistemTanrimasinaDusulur() {
+        assertFalse(
+            WakeRecognizerPolicy.shouldFallBackToSystem(
+                WakeRecognizerMode.ON_DEVICE,
+                languageError = false,
+                systemAvailable = true,
+                consecutiveFailures = WakeRecognizerPolicy.ON_DEVICE_FAILURE_LIMIT - 1
+            )
+        )
+        assertTrue(
+            WakeRecognizerPolicy.shouldFallBackToSystem(
+                WakeRecognizerMode.ON_DEVICE,
+                languageError = false,
+                systemAvailable = true,
+                consecutiveFailures = WakeRecognizerPolicy.ON_DEVICE_FAILURE_LIMIT
+            )
+        )
+    }
+
+    @Test
+    fun sistemTanrimasiYoksaArdisikHatalardaYedegeDusulmez() {
+        assertFalse(
+            WakeRecognizerPolicy.shouldFallBackToSystem(
+                WakeRecognizerMode.ON_DEVICE,
+                languageError = false,
+                systemAvailable = false,
+                consecutiveFailures = 5
+            )
+        )
+    }
+
+    @Test
+    fun sistemModundaArdisikHatalardaTekrarYedekAranmaz() {
+        assertFalse(
+            WakeRecognizerPolicy.shouldFallBackToSystem(
+                WakeRecognizerMode.SYSTEM,
+                languageError = false,
+                systemAvailable = true,
+                consecutiveFailures = 5
+            )
+        )
+    }
 }
