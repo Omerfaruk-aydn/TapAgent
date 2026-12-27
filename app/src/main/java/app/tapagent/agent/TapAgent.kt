@@ -1,5 +1,6 @@
 package app.tapagent.agent
 
+import android.util.Log
 import app.tapagent.access.ScreenController
 import app.tapagent.access.Screenshot
 import app.tapagent.actions.DeviceActions
@@ -55,12 +56,12 @@ class TapAgent(
         var rounds = 0
         var emptyReplies = 0
         val maxRounds = settings.maxScreenSteps + 6
+        val startedAt = System.nanoTime()
         return try {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (++rounds > maxRounds) {
-                    trace.markThinkEnd()
-                    return AgentResult(false, "Adım sınırı aşıldı, görev tamamlanamadı.", trace.marks())
+                    return result(false, "Adım sınırı aşıldı, görev tamamlanamadı.", startedAt, steps)
                 }
                 if (rounds == 1) trace.markThinkStart()
                 val marked = booleanArrayOf(trace.firstTokenAt != null)
@@ -71,15 +72,15 @@ class TapAgent(
                     }
                 }
                 val decision = decide(messages, tools, onFirstToken)
+                val roundMs = (System.nanoTime() - startedAt) / 1_000_000
+                Log.i(TAG, "tur=$rounds süre=${roundMs}ms çağrılar=" + decision.toolCalls.joinToString(",") { it.name }.ifEmpty { "yok" })
 
                 if (decision.toolCalls.isEmpty()) {
                     if (decision.content.isNotBlank()) {
-                        trace.markThinkEnd()
-                        return AgentResult(true, decision.content, trace.marks())
+                        return result(true, decision.content, startedAt, steps)
                     }
                     if (++emptyReplies > 1) {
-                        trace.markThinkEnd()
-                        return AgentResult(false, "Model boş yanıt döndürdü.", trace.marks())
+                        return result(false, "Model boş yanıt döndürdü.", startedAt, steps)
                     }
                     messages.put(DecisionProtocol.userMessage("Yanıtın boştu. Kullanıcıya kısa bir sonuç özeti yaz."))
                     continue
@@ -94,8 +95,7 @@ class TapAgent(
                     if (call.name == AgentTools.FINISH) {
                         val summary = parseArgs(call.arguments).optString("summary").trim()
                             .ifBlank { decision.content.trim().ifBlank { "Tamamlandı." } }
-                        trace.markThinkEnd()
-                        return AgentResult(true, summary, trace.marks())
+                        return result(true, summary, startedAt, steps)
                     }
                     if (steps >= settings.maxScreenSteps) {
                         messages.put(
@@ -111,8 +111,7 @@ class TapAgent(
                     if (singleCall) {
                         val summary = fastPathSummary(call, outcome)
                         if (summary != null) {
-                            trace.markThinkEnd()
-                            return AgentResult(true, summary, trace.marks())
+                            return result(true, summary, startedAt, steps)
                         }
                     }
                     if (outcome.screenshot != null) directShot = outcome.screenshot
@@ -129,7 +128,7 @@ class TapAgent(
                     val text = "Güncel ekran görüntüsü (gerçek çözünürlük ${attached.width}x${attached.height} piksel; " +
                         "dokunma ve kaydırma koordinatları bu piksel uzayındadır)."
                     val b64 = Base64.getEncoder().encodeToString(attached.jpeg)
-                    messages.put(DecisionProtocol.imageMessage(text, "image/jpeg", b64))
+                    AgentContext.putScreenshot(messages, text, "image/jpeg", b64)
                 }
             }
             @Suppress("UNREACHABLE_CODE")
@@ -137,12 +136,17 @@ class TapAgent(
         } catch (e: CancellationException) {
             throw e
         } catch (e: DecisionException) {
-            trace.markThinkEnd()
-            AgentResult(false, "Model hatası: ${e.message}", trace.marks())
+            result(false, "Model hatası: ${e.message}", startedAt, steps)
         } catch (t: Throwable) {
-            trace.markThinkEnd()
-            AgentResult(false, "Beklenmeyen hata: ${t.message ?: t.javaClass.simpleName}", trace.marks())
+            result(false, "Beklenmeyen hata: ${t.message ?: t.javaClass.simpleName}", startedAt, steps)
         }
+    }
+
+    private fun result(ok: Boolean, summary: String, startedAt: Long, steps: Int): AgentResult {
+        trace.markThinkEnd()
+        val totalMs = (System.nanoTime() - startedAt) / 1_000_000
+        Log.i(TAG, "bitti ok=$ok toplam=${totalMs}ms adım=$steps özet=${summary.take(120)}")
+        return AgentResult(ok, summary, trace.marks())
     }
 
     /**
@@ -164,6 +168,7 @@ class TapAgent(
             }
         }
         AgentTools.ANSWER_CALL -> if (outcome.ok) "Arama cevaplandı." else null
+        AgentTools.OPEN_URL -> if (outcome.ok) "Bağlantı açıldı." else null
         else -> null
     }
 
@@ -180,11 +185,15 @@ class TapAgent(
         - Yüklü bir uygulamayı açmak için open_app kullan (label: uygulamanın görünen adı, ör. YouTube, WhatsApp, Ayarlar).
         - Komut yalnızca bir uygulamayı açmaktan ibaretse SADECE open_app çağır; başarılı olursa ajan otomatik biter ve kullanıcıya "<Uygulama> açıldı." denir. Uygulamayı açtıktan sonra ekranda işlem yapman gerekiyorsa aynı yanıtta open_app ile birlikte see_screen de çağır (ekran görüntüsü sonraki turda gelir). open_app başarısız olursa farklı bir adla yeniden dene ya da durumu finish ile bildir.
         - Çalan telefonu cevaplamak için answer_call kullan. Komut yalnızca aramayı cevaplamaksa SADECE answer_call çağır; başarılı olursa ajan otomatik biter ("Arama cevaplandı.").
-        - Web adresi açmak için open_url kullan; tek başına adres açmak yeterliyse aynı yanıtta finish ile kısa özet ver.
+        - Web adresi açmak için open_url kullan; komut yalnızca bir adres açmaktan ibaretse SADECE open_url çağır; başarılı olursa ajan otomatik biter ("Bağlantı açıldı.").
         - Ekranda gezinmek, dokunmak, yazı yazmak, kaydırmak gerekiyorsa önce see_screen ile ekranı gör; sonra tap / swipe / type_text / press_key kullan. Koordinatlar tüm ekranın gerçek piksel çözünürlüğündedir (görüntünün yanında bildirilir).
         - Bir işlem yaptıktan sonra ekran görüntüsü sana gönderilir; gerekirse buna göre devam et. Gereksiz adım atmadan en kısa yoldan sonuca ulaş.
         - Şifre alanlarına asla yazma. Ödeme, para transferi, silme gibi geri alınamaz işlemleri onaylamadan yapma.
         - İşin bitince ya da yapılamıyorsa mutlaka finish çağır. finish özeti kullanıcıya okunacak kadar kısa (1-2 cümle) ve dürüst olsun.
         - Yanıtların kullanıcının diliyle (Türkçe) olsun.
     """.trimIndent()
+
+    companion object {
+        private const val TAG = "TapAgent"
+    }
 }

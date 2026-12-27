@@ -1,6 +1,7 @@
 package app.tapagent.net
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -25,25 +26,64 @@ class DecisionClient(
     private val model: String,
     private val http: OkHttpClient,
     private val timeoutMs: Long = 25_000,
-    private val onFirstToken: () -> Unit = {}
+    private val onFirstToken: () -> Unit = {},
+    private val maxRetries: Int = 1,
+    private val retryDelayMs: Long = 250
 ) {
     private val endpoint: String = baseUrl.trimEnd('/') + "/chat/completions"
 
+    /**
+     * Karar isteğini tamamlar. Geçici hatalarda (ağ hatası, HTTP 5xx/429) ve henüz ilk token
+     * gelmemişse en çok [maxRetries] kez, [retryDelayMs] bekleyerek yeniden dener. 4xx, zaman
+     * aşımı, iptal ve ilk token'dan sonraki hatalar yeniden denenmez.
+     */
     suspend fun complete(
         messages: JSONArray,
         tools: JSONArray,
         onProgress: (DecisionStreamState) -> Unit = {}
     ): Decision {
-        val request = try {
-            Request.Builder()
-                .url(endpoint)
-                .header("Authorization", "Bearer $apiKey")
-                .header("Accept", "text/event-stream")
-                .post(DecisionProtocol.requestBody(model, messages, tools).toString().toRequestBody(JSON_MEDIA))
-                .build()
-        } catch (t: IllegalArgumentException) {
-            throw DecisionException("Sohbet adresi geçersiz: $endpoint")
+        val request = buildRequest(messages, tools)
+        var attempt = 0
+        while (true) {
+            attempt++
+            val firstTokenSeen = AtomicBoolean(false)
+            try {
+                return completeOnce(request, onProgress) {
+                    firstTokenSeen.set(true)
+                    onFirstToken()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DecisionException) {
+                if (attempt > maxRetries || firstTokenSeen.get() || !isTransient(e)) throw e
+                if (retryDelayMs > 0) delay(retryDelayMs)
+            }
         }
+    }
+
+    private fun buildRequest(messages: JSONArray, tools: JSONArray): Request = try {
+        Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Accept", "text/event-stream")
+            .post(DecisionProtocol.requestBody(model, messages, tools).toString().toRequestBody(JSON_MEDIA))
+            .build()
+    } catch (t: IllegalArgumentException) {
+        throw DecisionException("Sohbet adresi geçersiz: $endpoint")
+    }
+
+    private fun isTransient(error: DecisionException): Boolean {
+        val message = error.message.orEmpty()
+        if (message.startsWith("Ağ hatası:")) return true
+        val status = HTTP_STATUS.find(message)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return false
+        return status == 429 || status in 500..599
+    }
+
+    private suspend fun completeOnce(
+        request: Request,
+        onProgress: (DecisionStreamState) -> Unit,
+        firstToken: () -> Unit
+    ): Decision {
         val client = http.newBuilder().readTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         val call = client.newCall(request)
         val timedOut = AtomicBoolean(false)
@@ -77,7 +117,7 @@ class DecisionClient(
 
                 override fun onResponse(call: Call, response: Response) {
                     val outcome = try {
-                        response.use { resp -> readStream(resp, { cont.isActive }, onProgress, deadlineNanos) }
+                        response.use { resp -> readStream(resp, { cont.isActive }, onProgress, deadlineNanos, firstToken) }
                     } catch (e: DecisionException) {
                         Result.failure(if (timedOut.get()) timeoutError() else e)
                     } catch (e: IOException) {
@@ -109,7 +149,8 @@ class DecisionClient(
         response: Response,
         isActive: () -> Boolean,
         onProgress: (DecisionStreamState) -> Unit,
-        deadlineNanos: Long
+        deadlineNanos: Long,
+        firstToken: () -> Unit
     ): Result<Decision> {
         if (!response.isSuccessful) {
             val body = response.body?.string()?.take(800).orEmpty()
@@ -130,7 +171,7 @@ class DecisionClient(
                 onProgress(state)
                 if (!first) {
                     first = true
-                    onFirstToken()
+                    firstToken()
                 }
             }
         }
@@ -152,6 +193,7 @@ class DecisionClient(
 
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        private val HTTP_STATUS = Regex("^HTTP (\\d{3})")
         private val WATCHDOG: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "tapagent-decision-timeout").apply { isDaemon = true }
         }
