@@ -4,10 +4,13 @@ import app.tapagent.access.ScreenController
 import app.tapagent.access.Screenshot
 import app.tapagent.actions.DeviceActions
 import app.tapagent.actions.ToolExecutor
+import app.tapagent.actions.ToolOutcome
 import app.tapagent.data.TapAgentSettings
+import app.tapagent.net.Decision
 import app.tapagent.net.DecisionClient
 import app.tapagent.net.DecisionException
 import app.tapagent.net.DecisionProtocol
+import app.tapagent.net.ToolCall
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -30,7 +33,16 @@ class TapAgent(
     private val screen: ScreenController,
     private val actions: DeviceActions,
     private val trace: LatencyTrace,
-    private val settleMs: Long = 350
+    private val settleMs: Long = 350,
+    private val decide: suspend (JSONArray, JSONArray, () -> Unit) -> Decision = { messages, tools, onFirstToken ->
+        DecisionClient(
+            baseUrl = settings.chatBaseUrl,
+            apiKey = apiKey,
+            model = settings.decisionModel,
+            http = http,
+            onFirstToken = onFirstToken
+        ).complete(messages, tools)
+    }
 ) {
     private val executor = ToolExecutor(actions, screen)
 
@@ -52,18 +64,13 @@ class TapAgent(
                 }
                 if (rounds == 1) trace.markThinkStart()
                 val marked = booleanArrayOf(trace.firstTokenAt != null)
-                val decision = DecisionClient(
-                    baseUrl = settings.chatBaseUrl,
-                    apiKey = apiKey,
-                    model = settings.decisionModel,
-                    http = http,
-                    onFirstToken = {
-                        if (!marked[0]) {
-                            marked[0] = true
-                            trace.markFirstToken()
-                        }
+                val onFirstToken = {
+                    if (!marked[0]) {
+                        marked[0] = true
+                        trace.markFirstToken()
                     }
-                ).complete(messages, tools)
+                }
+                val decision = decide(messages, tools, onFirstToken)
 
                 if (decision.toolCalls.isEmpty()) {
                     if (decision.content.isNotBlank()) {
@@ -82,6 +89,7 @@ class TapAgent(
 
                 var directShot: Screenshot? = null
                 var needFreshShot = false
+                val singleCall = decision.toolCalls.size == 1
                 for (call in decision.toolCalls) {
                     if (call.name == AgentTools.FINISH) {
                         val summary = parseArgs(call.arguments).optString("summary").trim()
@@ -100,6 +108,13 @@ class TapAgent(
                     }
                     steps++
                     val outcome = executor.execute(call.name, parseArgs(call.arguments))
+                    if (singleCall) {
+                        val summary = fastPathSummary(call, outcome)
+                        if (summary != null) {
+                            trace.markThinkEnd()
+                            return AgentResult(true, summary, trace.marks())
+                        }
+                    }
                     if (outcome.screenshot != null) directShot = outcome.screenshot
                     if (outcome.captureAfter) needFreshShot = true
                     messages.put(DecisionProtocol.toolResult(call.id, outcome.detail))
@@ -130,6 +145,28 @@ class TapAgent(
         }
     }
 
+    /**
+     * Tek adımlık terminal eylem başarılıysa ikinci model turunu (ekran görüntüsü + karar) beklemeden bitirir:
+     * open_app -> "<Uygulama> açıldı.", answer_call -> "Arama cevaplandı.". Başarısızlıkta null döner; model
+     * araç sonucunu görüp yeniden dener ya da dürüstçe finish çağırır. Birden çok araç çağrılan turda uygulanmaz.
+     */
+    private fun fastPathSummary(call: ToolCall, outcome: ToolOutcome): String? = when (call.name) {
+        AgentTools.OPEN_APP -> {
+            if (!outcome.ok) null
+            else {
+                val opened = try {
+                    JSONObject(outcome.detail).optString("opened").trim()
+                } catch (t: Throwable) {
+                    ""
+                }
+                val label = opened.ifBlank { parseArgs(call.arguments).optString("label").trim() }
+                if (label.isBlank()) "Uygulama açıldı." else "$label açıldı."
+            }
+        }
+        AgentTools.ANSWER_CALL -> if (outcome.ok) "Arama cevaplandı." else null
+        else -> null
+    }
+
     private fun parseArgs(raw: String): JSONObject = try {
         JSONObject(raw.ifBlank { "{}" })
     } catch (t: Throwable) {
@@ -141,8 +178,9 @@ class TapAgent(
 
         Kurallar:
         - Yüklü bir uygulamayı açmak için open_app kullan (label: uygulamanın görünen adı, ör. YouTube, WhatsApp, Ayarlar).
-        - Çalan telefonu cevaplamak için answer_call kullan.
-        - Web adresi açmak için open_url kullan.
+        - Komut yalnızca bir uygulamayı açmaktan ibaretse SADECE open_app çağır; başarılı olursa ajan otomatik biter ve kullanıcıya "<Uygulama> açıldı." denir. Uygulamayı açtıktan sonra ekranda işlem yapman gerekiyorsa aynı yanıtta open_app ile birlikte see_screen de çağır (ekran görüntüsü sonraki turda gelir). open_app başarısız olursa farklı bir adla yeniden dene ya da durumu finish ile bildir.
+        - Çalan telefonu cevaplamak için answer_call kullan. Komut yalnızca aramayı cevaplamaksa SADECE answer_call çağır; başarılı olursa ajan otomatik biter ("Arama cevaplandı.").
+        - Web adresi açmak için open_url kullan; tek başına adres açmak yeterliyse aynı yanıtta finish ile kısa özet ver.
         - Ekranda gezinmek, dokunmak, yazı yazmak, kaydırmak gerekiyorsa önce see_screen ile ekranı gör; sonra tap / swipe / type_text / press_key kullan. Koordinatlar tüm ekranın gerçek piksel çözünürlüğündedir (görüntünün yanında bildirilir).
         - Bir işlem yaptıktan sonra ekran görüntüsü sana gönderilir; gerekirse buna göre devam et. Gereksiz adım atmadan en kısa yoldan sonuca ulaş.
         - Şifre alanlarına asla yazma. Ödeme, para transferi, silme gibi geri alınamaz işlemleri onaylamadan yapma.
