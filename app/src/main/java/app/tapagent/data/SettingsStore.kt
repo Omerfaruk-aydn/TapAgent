@@ -20,6 +20,7 @@ class SettingsStore(context: Context) {
             realtimeUrl = prefs.getString(KEY_REALTIME_URL, null)?.takeIf { it.isNotBlank() } ?: defaults.realtimeUrl,
             wakeEnabled = prefs.getBoolean(KEY_WAKE_ENABLED, defaults.wakeEnabled),
             listenOnlyWhileCharging = prefs.getBoolean(KEY_CHARGING_ONLY, defaults.listenOnlyWhileCharging),
+            showAgentPointer = prefs.getBoolean(KEY_SHOW_POINTER, defaults.showAgentPointer),
             maxScreenSteps = prefs.getInt(KEY_MAX_STEPS, defaults.maxScreenSteps)
                 .coerceIn(1, TapAgentSettings.MAX_SCREEN_STEPS_LIMIT),
             customCommands = CustomCommandCodec.decode(prefs.getString(KEY_CUSTOM_COMMANDS, null))
@@ -36,6 +37,7 @@ class SettingsStore(context: Context) {
             .putString(KEY_REALTIME_URL, settings.realtimeUrl.trim().ifEmpty { TapAgentSettings.DEFAULT_REALTIME_URL })
             .putBoolean(KEY_WAKE_ENABLED, settings.wakeEnabled)
             .putBoolean(KEY_CHARGING_ONLY, settings.listenOnlyWhileCharging)
+            .putBoolean(KEY_SHOW_POINTER, settings.showAgentPointer)
             .putInt(KEY_MAX_STEPS, settings.maxScreenSteps.coerceIn(1, TapAgentSettings.MAX_SCREEN_STEPS_LIMIT))
             .putString(KEY_CUSTOM_COMMANDS, CustomCommandCodec.encode(settings.customCommands))
             .apply()
@@ -66,6 +68,7 @@ class SettingsStore(context: Context) {
         private const val KEY_REALTIME_URL = "realtime_url"
         private const val KEY_WAKE_ENABLED = "wake_enabled"
         private const val KEY_CHARGING_ONLY = "charging_only"
+        private const val KEY_SHOW_POINTER = "show_agent_pointer"
         private const val KEY_MAX_STEPS = "max_steps"
         private const val KEY_CUSTOM_COMMANDS = "custom_commands"
         private const val KEY_LAST_TRACE = "last_trace"

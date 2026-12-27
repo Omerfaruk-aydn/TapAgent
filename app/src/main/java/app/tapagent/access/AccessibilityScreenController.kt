@@ -4,9 +4,11 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Bitmap
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
+import app.tapagent.overlay.AgentPointerModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -96,6 +98,7 @@ class AccessibilityScreenController : ScreenController {
         } catch (t: Throwable) {
             return false
         }
+        withContext(Dispatchers.Main) { (svc as? TapAccessibilityService)?.showPointerTap(x, y) }
         return dispatch(svc, gesture)
     }
 
@@ -115,6 +118,7 @@ class AccessibilityScreenController : ScreenController {
         } catch (t: Throwable) {
             return false
         }
+        withContext(Dispatchers.Main) { (svc as? TapAccessibilityService)?.showPointerSwipe(x1, y1, x2, y2, duration) }
         return dispatch(svc, gesture)
     }
 
@@ -144,6 +148,15 @@ class AccessibilityScreenController : ScreenController {
         val node = findEditable(root) ?: return@withContext false
         try {
             if (node.isPassword || !node.isEditable) return@withContext false
+            val bounds = Rect()
+            try {
+                node.getBoundsInScreen(bounds)
+            } catch (_: Throwable) {
+            }
+            val metrics = svc.resources.displayMetrics
+            val cx = if (bounds.width() > 0) bounds.exactCenterX() else metrics.widthPixels / 2f
+            val cy = if (bounds.height() > 0) bounds.exactCenterY() else metrics.heightPixels / 3f
+            (svc as? TapAccessibilityService)?.showPointerBadge(AgentPointerModel.Kind.TEXT, "Yazıyor", cx, cy)
             val args = Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
@@ -173,12 +186,20 @@ class AccessibilityScreenController : ScreenController {
 
     override suspend fun pressKey(key: String): Boolean = withContext(Dispatchers.Main) {
         val svc = service ?: return@withContext false
-        val action = when (key.lowercase()) {
+        val normalized = key.lowercase()
+        val action = when (normalized) {
             "back" -> AccessibilityService.GLOBAL_ACTION_BACK
             "home" -> AccessibilityService.GLOBAL_ACTION_HOME
             "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
             else -> return@withContext false
         }
+        val label = when (normalized) {
+            "back" -> "Geri"
+            "home" -> "Ana ekran"
+            else -> "Son uygulamalar"
+        }
+        val metrics = svc.resources.displayMetrics
+        (svc as? TapAccessibilityService)?.showPointerBadge(AgentPointerModel.Kind.KEY, label, metrics.widthPixels / 2f, metrics.heightPixels * 0.82f)
         try {
             svc.performGlobalAction(action)
         } catch (t: Throwable) {

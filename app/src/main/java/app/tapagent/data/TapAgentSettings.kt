@@ -9,6 +9,7 @@ data class TapAgentSettings(
     val realtimeUrl: String = DEFAULT_REALTIME_URL,
     val wakeEnabled: Boolean = false,
     val listenOnlyWhileCharging: Boolean = false,
+    val showAgentPointer: Boolean = true,
     val maxScreenSteps: Int = 8,
     val customCommands: List<CustomCommand> = emptyList()
 ) {
