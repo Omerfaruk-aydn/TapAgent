@@ -10,7 +10,15 @@ import android.graphics.drawable.Icon
 import app.tapagent.R
 import app.tapagent.ui.MainActivity
 
-/** Kalıcı dinleme bildirimi (düşük öncelik) ve komut sonucu bildirimleri. */
+/** Bildirim kanalı ayarı; saf veri olduğu için JVM testlerinde doğrulanabilir. */
+data class ChannelSpec(
+    val id: String,
+    val importance: Int,
+    val sound: Boolean,
+    val vibration: Boolean
+)
+
+/** Kalıcı dinleme bildirimi (düşük öncelik) ve komut sonucu bildirimleri (sessiz). */
 class Notifier(private val context: Context) {
     private val manager: NotificationManager? = context.getSystemService(NotificationManager::class.java)
 
@@ -23,11 +31,21 @@ class Notifier(private val context: Context) {
                     setShowBadge(false)
                 }
             )
+            val spec = resultsChannelSpec()
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_RESULTS, context.getString(R.string.notif_channel_results), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel(spec.id, context.getString(R.string.notif_channel_results), spec.importance).apply {
                     description = context.getString(R.string.notif_channel_results_desc)
+                    if (!spec.sound) setSound(null, null)
+                    if (!spec.vibration) enableVibration(false)
                 }
             )
+        } catch (_: Throwable) {
+        }
+        // Eski "results" kanalı IMPORTANCE_DEFAULT ile oluşturulmuştu ve her sonuçta varsayılan
+        // bildirim sesini çalıyordu. Aynı kimlikle yeniden oluşturmak eski ayarları geri getirdiği
+        // için sessiz içerik yeni bir kanal kimliği kullanır; eski kanal silinir.
+        try {
+            nm.deleteNotificationChannel(LEGACY_CHANNEL_RESULTS)
         } catch (_: Throwable) {
         }
     }
@@ -86,8 +104,19 @@ class Notifier(private val context: Context) {
     }
 
     companion object {
+        /** Sonuç bildirimi kanalı: düşük önem, ses yok, titreşim yok. */
+        fun resultsChannelSpec(): ChannelSpec = ChannelSpec(
+            id = CHANNEL_RESULTS,
+            importance = NotificationManager.IMPORTANCE_LOW,
+            sound = false,
+            vibration = false
+        )
+
         const val CHANNEL_LISTENING = "listening"
-        const val CHANNEL_RESULTS = "results"
+
+        /** Sessiz sonuç kanalı. Eski "results" kanalından farklı kimlik: eski sesli ayarlar geri gelmesin. */
+        const val CHANNEL_RESULTS = "results_silent"
+        const val LEGACY_CHANNEL_RESULTS = "results"
         const val FG_ID = 101
         const val RESULT_ID = 102
     }

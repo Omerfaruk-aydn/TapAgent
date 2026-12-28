@@ -119,16 +119,9 @@ class SpeechWakeEngine(
         mode = chosen
         recognizer = rec
         rec.setRecognitionListener(listener)
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGUAGE_TAG)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, LANGUAGE_TAG)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            // Yalnızca cihaz-içi modda çevrimdışına zorla; sistem yedeği ağ kullanabilmeli.
-            if (chosen == WakeRecognizerMode.ON_DEVICE) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        }
+        // Ekler (dil, kısmi sonuç, gerekirse çevrimdışı zorlama) WakeRecognizerIntent'te.
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        WakeRecognizerIntent.applyTo(intent, chosen, LANGUAGE_TAG, context.packageName)
         try {
             rec.startListening(intent)
         } catch (t: Throwable) {

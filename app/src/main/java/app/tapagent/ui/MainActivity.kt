@@ -29,6 +29,7 @@ import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
 import app.tapagent.R
 import app.tapagent.access.TapAccessibilityService
+import app.tapagent.audio.AndroidStreamControl
 import app.tapagent.data.CustomAction
 import app.tapagent.data.CustomCommand
 import app.tapagent.data.SettingsStore
@@ -80,6 +81,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         store = SettingsStore(this)
+        // Önceki süreç çökme ya da force-stop ile öldüyse dinleme için kısılmış ses akışını geri aç.
+        if (!TapAgentService.isRunning) AndroidStreamControl(this).healStale()
         applyInsets()
         bindViews()
         setupSpinner()

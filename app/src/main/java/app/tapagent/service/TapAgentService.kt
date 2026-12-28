@@ -21,7 +21,9 @@ import app.tapagent.actions.DeviceActions
 import app.tapagent.agent.CustomCommandMatcher
 import app.tapagent.agent.LatencyTrace
 import app.tapagent.agent.TapAgent
+import app.tapagent.audio.AndroidStreamControl
 import app.tapagent.audio.CommandCapture
+import app.tapagent.audio.ListeningSoundMuter
 import app.tapagent.data.CustomAction
 import app.tapagent.data.SettingsStore
 import app.tapagent.wake.SpeechWakeEngine
@@ -67,10 +69,13 @@ class TapAgentService : Service() {
     private val hidePointer = Runnable {
         if (!listening) TapAccessibilityService.instance?.setPointerActive(false)
     }
+    private val soundControl by lazy { AndroidStreamControl(this) }
+    private val soundMuter by lazy { ListeningSoundMuter(soundControl) }
 
     override fun onCreate() {
         super.onCreate()
         store = SettingsStore(this)
+        soundControl.healStale()
         notifier = Notifier(this)
         actions = AndroidDeviceActions(this)
         isRunning = true
@@ -148,8 +153,10 @@ class TapAgentService : Service() {
         val settings = store.load()
         if (settings.listenOnlyWhileCharging && !isCharging()) {
             wakeEngine?.pause()
+            soundMuter.restore()
             updateForeground(getString(R.string.notif_waiting_charge))
         } else {
+            soundMuter.mute()
             wakeEngine?.start()
             updateForeground(getString(R.string.notif_wake_text, settings.wakePhrase))
         }
@@ -345,6 +352,7 @@ class TapAgentService : Service() {
         commandJob = null
         wakeEngine?.stop()
         wakeEngine = null
+        soundMuter.restore()
         unregisterChargeReceiver()
         if (foregroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -363,6 +371,7 @@ class TapAgentService : Service() {
         }
         wakeEngine?.stop()
         wakeEngine = null
+        soundMuter.restore()
         unregisterChargeReceiver()
         if (wasListening) store.update { it.copy(wakeEnabled = false) }
         scope.cancel()

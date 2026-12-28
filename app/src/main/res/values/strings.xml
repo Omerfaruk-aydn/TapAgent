@@ -50,7 +50,7 @@
     <string name="notif_channel_listening">Dinleme durumu</string>
     <string name="notif_channel_listening_desc">TapAgent arka planda dinlerken görünen kalıcı bildirim</string>
     <string name="notif_channel_results">Komut sonuçları</string>
-    <string name="notif_channel_results_desc">Tamamlanan komutların kısa sonuçları</string>
+    <string name="notif_channel_results_desc">Tamamlanan komutların kısa, sessiz sonuçları</string>
     <string name="notif_title">TapAgent dinliyor</string>
     <string name="notif_title_agent">TapAgent</string>
     <string name="notif_wake_text">Uyandırmak için: “%1$s”</string>
