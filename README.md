@@ -42,7 +42,7 @@ Ayarlar ekranından değiştirilebilenler:
 - **Token Plan API anahtarı:** Android Keystore'daki AES-GCM anahtarıyla şifrelenip saklanır (düz metin değil).
 - **Modeller ve uç noktalar:** karar modeli (`deepseek-v4.1-flash`), gerçek zamanlı model (`qwen-audio-3.0-realtime-plus`), sohbet tabanı ve WebSocket adresi.
 - **Dinleme:** uyandırma aç/kapa, sadece şarjdayken dinle.
-- **Ekran ajanı:** en çok adım sayısı (1-20, varsayılan 8); ajan dokunduğunda, kaydırdığında, yazdığında ya da tuşa bastığında ekranda kısa bir işaretçi gösteren **Ajan işaretçisini göster** anahtarı (varsayılan açık).
+- **Ekran ajanı:** en çok adım sayısı (1-20, varsayılan 8); ajan dinlerken ya da komut çalışırken ekranda görünen, dokunduğu/kaydırdığı/yazdığı yere süzülen **Ajan imlecini göster** anahtarı (varsayılan açık).
 - **Özel komutlar:** yerelde eşleşen "şunu söyle → uygulamayı/adresi aç" kuralları; eklenip silinebilir, API harcamaz.
 
 ## İzinler ve cihaz kısıtları
@@ -94,11 +94,18 @@ node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata
 node --test tools/latency_probe.redteam.test.mjs  # prob sertleştirme: hatalı girdi, askıda kalan sunucu, sorgu parametreli URL
 node --test tools/latency_probe.redteam2.test.mjs  # prob ikinci kırmızı takım: commit sonrası kapanan realtime soketi, sessiz askı
 node --test tools/latency_probe.redteam3.test.mjs  # prob üçüncü kırmızı takım: düz metin hata, null çerçeve, #fragment, close el sıkışması
-node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.7 etiketi, belgeler
-node tools/verify_release.mjs              # GitHub Release v0.1.7: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.8 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.1.8: asset indir, SHA-256 karşılaştır, apksigner --print-certs
 ```
 
 `tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
+
+## Sürüm 0.1.8
+
+- **Joyride tarzı arayüz:** Uygulama içi ekran Joyride'ın (MIT) görsel diliyle yeniden yazıldı: siyah zemin, mürekkep beyazı metin, Joyride mavisi (`#459DFF`); üstte 164dp mavi mikrofon küresi (dokununca dinlemeyi başlatır/durdurur, dinlerken hafifçe nabız atar), beyaz birincil pill **Dinlemeyi Başlat/Durdur** (60dp; mic/stop ikonu) ve `#262626` ikincil pill düğmeler; ayarlar 28dp köşeli koyu kartlarda (Uyandırma, Ajan, Alibaba Token Plan, Komut dene, Özel komutlar). Tema tek koyu palettir (`Theme.Material3.Dark.NoActionBar`); sistem açık/koyu ayarından bağımsız aynı Joyride görünümü.
+- **Ajan imleci ("ajan mause") artık görünür:** Eskiden yalnızca dokunma/kaydırma anında beliren küçük bir işaretçi vardı; artık Joyride `SkydivePointer` + `CursorIdle` tasarımından uyarlanan **hayalet imleç** (`AgentCursor`, `CursorIdle`, `drawable-nodpi/cursor.png`) dinleme açıkken ya da komut çalışırken ekranda sürekli görünür (kürenin solu), hafifçe salınır; `tap` hedefe süzülüp nabız atar, `swipe` hedefe süzülür, `type_text` "Yazıyor", `press_key` tuş adı ve hızlı yol eylemleri ("Uygulama açılıyor…" vb.) imlecin yanında etiket gösterir. Hareket azaltma açıksa salınım durur. `TYPE_ACCESSIBILITY_OVERLAY` penceresidir; dokunulamaz, odaklanamaz; ayarlardan **Ajan imlecini göster** ile kapatılabilir.
+- **Testler:** `CursorIdleTest` 6 test (salınım zarfı, hareket duraklatma, art arda hareket sürekliliği, sınırlar); `AgentPointerModelTest` (10 test) imleç modeliyle birlikte kaldırıldı; toplam 115 birim testi (29 suite).
+- **Cihazda doğrulandı (Redmi Note 10S, MIUI 14 / Android 13):** Joyride tarzı ana ekran + kartlar (normal 440dpi ve 320dp dar ekran) görsel inceleme; dinleme açıkken imleç kürenin solunda görünüyor, durdurunca kayboluyor; erişilebilirlik servisi bağlıyken "Erişilebilirlik ✓".
 
 ## Sürüm 0.1.7
 
@@ -147,4 +154,4 @@ node tools/verify_release.mjs              # GitHub Release v0.1.7: asset indir,
 
 ## Lisans ve atıf
 
-MIT lisanslı [fundotinc/joyride](https://github.com/fundotinc/joyride) projesinden (OpenAI Skydive'in deneysel Android portu) esinlenilmiş ve mimari yaklaşımından yararlanılmıştır; upstream telif ve MIT lisans metni `LICENSE` dosyasında korunur. OpenAI, ChatGPT, Skydive, Joyride, Alibaba veya Qwen ile bağlantılı değildir; bu adlar ve logolar marka olarak kullanılmaz.
+MIT lisanslı [fundotinc/joyride](https://github.com/fundotinc/joyride) projesinden (OpenAI Skydive'in deneysel Android portu) esinlenilmiş ve mimari yaklaşımından yararlanılmıştır; upstream telif ve MIT lisans metni `LICENSE` dosyasında korunur. OpenAI, ChatGPT, Skydive, Joyride, Alibaba veya Qwen ile bağlantılı değildir; bu adlar ve logolar marka olarak kullanılmaz. Ajan imleci (`cursor.png`, `AgentCursor`, `CursorIdle`) ve arayüz tasarım dili Joyride'dan (MIT) uyarlanmıştır; ayrıntılar `THIRD_PARTY_NOTICES.md` dosyasındadır.
