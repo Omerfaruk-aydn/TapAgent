@@ -94,11 +94,18 @@ node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata
 node --test tools/latency_probe.redteam.test.mjs  # prob sertleştirme: hatalı girdi, askıda kalan sunucu, sorgu parametreli URL
 node --test tools/latency_probe.redteam2.test.mjs  # prob ikinci kırmızı takım: commit sonrası kapanan realtime soketi, sessiz askı
 node --test tools/latency_probe.redteam3.test.mjs  # prob üçüncü kırmızı takım: düz metin hata, null çerçeve, #fragment, close el sıkışması
-node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.8 etiketi, belgeler
-node tools/verify_release.mjs              # GitHub Release v0.1.8: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.9 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.1.9: asset indir, SHA-256 karşılaştır, apksigner --print-certs
 ```
 
 `tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
+
+## Sürüm 0.1.9
+
+- **Dinleme sesi düzeltmesi ("dıdın dıdın"):** Uyandırma motoru her sessiz oturumdan sonra (`NO_SPEECH_DETECTED` / `ONLINE_NO_PROGRESS`, ~4,5-5 sn) `SpeechRecognizer`'ı yok edip ~90 ms sonra yeniden başlatıyordu; Google'ın konuşma tanıma servisleri (Speech Services by Google / `GoogleTTSRecognitionService` ve Android System Intelligence / AiAi) her oturum başında iki kısa bip (`raw/failure` + `raw/open`) çalıyor ve ses politikası bu bipleri `USAGE_NOTIFICATION_EVENT` ile bildirim akışına (`STREAM_NOTIFICATION`) yönlendiriyor. Cihazdaki APK dex incelemesi bipleri susturan çalışan bir intent eki olmadığını gösterdi (`com.google.recognition.extra.MUTE_AUDIO_BEEPS` eki `raw/failure` bipini etkilemiyor, belgelenmiş bir ek değil; `WakeRecognizerIntent` yalnızca dil/kısmi sonuç/çevrimdışı eklerini kurar). Çözüm: yeni `ListeningSoundMuter` + `AndroidStreamControl` dinleme süresince bu akışı `AudioManager.ADJUST_MUTE` ile susturur (ROM mute bayrağını işlemezse ses seviyesini 0'a çekip önceki seviyeyi saklar), dinleme durunca eski hâline döndürür; kullanıcının zaten sessiz/kısık ayarına dokunmaz. Süreç susturma sırasında çökerse ya da force-stop edilirse durum `SharedPreferences`'a yazılır; bir sonraki açılışta (`TapAgentService.onCreate`, servis çalışmıyorken `MainActivity.onCreate`) `healStale()` akışı geri açar (`ListeningSoundMuterTest` 8 test, `WakeRecognizerIntentTest` 4 test).
+- **Sonuç bildirimleri sessiz:** Komut sonucu bildirimlerini gönderen eski `results` kanalı `IMPORTANCE_DEFAULT` ile oluşturulmuştu ve her sonuçta varsayılan bildirim sesini çalıyordu. Aynı kanal kimliğini yeniden oluşturmak eski sesli ayarları geri getirdiği için sonuçlar artık yeni, sessiz `results_silent` kanalına (`IMPORTANCE_LOW`, `setSound(null, null)`, titreşim yok) düşüyor; eski `results` kanalı siliniyor (`NotifierChannelSpecTest` 3 test).
+- **Testler:** 130 birim testi (32 suite), 17 Node prob testi.
+- **Cihazda doğrulandı (Redmi Note 10S, MIUI 14 / Android 13):** Dinleme başlarken logcat `TapAgentAudio: bip akışı susturuldu stream=5`, `dumpsys audio` → `STREAM_NOTIFICATION Muted: true` (STREAM_MUSIC etkilenmedi); TTS bipleri ~5 sn'de bir çalınmaya devam etti (`AudioPlayer raw/failure + raw/open`) ama susturulmuş akışa gittiği için duyulmuyor; durdurunca `bip akışı geri açıldı stream=5`, `Muted: false`, ses seviyesi 8'e döndü; dinleme sırasında `am force-stop` sonrası akış susturulmuş kalırken uygulama açılışında `önceki oturumdan kalan susturma geri alındı stream=5` ile geri açıldı.
 
 ## Sürüm 0.1.8
 
