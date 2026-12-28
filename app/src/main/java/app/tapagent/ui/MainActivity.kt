@@ -1,6 +1,7 @@
 package app.tapagent.ui
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -9,10 +10,12 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
@@ -30,6 +33,7 @@ import app.tapagent.data.CustomAction
 import app.tapagent.data.CustomCommand
 import app.tapagent.data.SettingsStore
 import app.tapagent.service.TapAgentService
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputLayout
@@ -39,7 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var store: SettingsStore
     private lateinit var statusText: TextView
     private lateinit var permissionStatus: TextView
-    private lateinit var startStopButton: Button
+    private lateinit var startStopButton: MaterialButton
     private lateinit var accessibilityButton: Button
     private lateinit var permissionsButton: Button
     private lateinit var agentNameInput: EditText
@@ -62,6 +66,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var customTargetInput: EditText
     private lateinit var addCustomButton: Button
     private lateinit var lastTraceText: TextView
+    private lateinit var heroOrb: ImageView
+    private var orbPulse: ValueAnimator? = null
 
     private val main = Handler(Looper.getMainLooper())
     private var refreshTask: Runnable? = null
@@ -119,6 +125,8 @@ class MainActivity : AppCompatActivity() {
         customTargetInput = findViewById(R.id.customTargetInput)
         addCustomButton = findViewById(R.id.addCustomButton)
         lastTraceText = findViewById(R.id.lastTraceText)
+        heroOrb = findViewById(R.id.heroOrb)
+        heroOrb.setOnClickListener { onStartStop() }
     }
 
     private fun setupSpinner() {
@@ -266,6 +274,9 @@ class MainActivity : AppCompatActivity() {
             statusText.text = getString(R.string.status_stopped)
             startStopButton.text = getString(R.string.start_listening)
         }
+        startStopButton.setIconResource(if (listening) R.drawable.ic_stop else R.drawable.ic_mic)
+        heroOrb.contentDescription = startStopButton.text
+        pulseOrb(listening)
         statusText.setTextColor(
             MaterialColors.getColor(
                 statusText,
@@ -284,6 +295,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun mark(value: Boolean): String = if (value) "✓" else "✗"
+
+    /** Dinlerken Joyride tarzı mavi küre hafifçe nabız atar; hareket azaltma açıksa sabit durur. */
+    private fun pulseOrb(listening: Boolean) {
+        if (listening) {
+            if (orbPulse?.isStarted == true) return
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                heroOrb.scaleX = 1.05f
+                heroOrb.scaleY = 1.05f
+                return
+            }
+            orbPulse = ValueAnimator.ofFloat(1f, 1.05f).apply {
+                duration = 1500L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+                addUpdateListener {
+                    val v = it.animatedValue as Float
+                    heroOrb.scaleX = v
+                    heroOrb.scaleY = v
+                }
+                start()
+            }
+        } else {
+            orbPulse?.cancel()
+            orbPulse = null
+            heroOrb.scaleX = 1f
+            heroOrb.scaleY = 1f
+        }
+    }
 
     private fun hasMic(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -385,5 +425,11 @@ class MainActivity : AppCompatActivity() {
         refreshTask?.let { main.removeCallbacks(it) }
         refreshTask = null
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        orbPulse?.cancel()
+        orbPulse = null
+        super.onDestroy()
     }
 }
