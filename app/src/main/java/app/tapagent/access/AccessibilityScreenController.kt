@@ -4,11 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Bitmap
 import android.graphics.Path
-import android.graphics.Rect
 import android.os.Bundle
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
-import app.tapagent.overlay.AgentPointerModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -148,15 +146,7 @@ class AccessibilityScreenController : ScreenController {
         val node = findEditable(root) ?: return@withContext false
         try {
             if (node.isPassword || !node.isEditable) return@withContext false
-            val bounds = Rect()
-            try {
-                node.getBoundsInScreen(bounds)
-            } catch (_: Throwable) {
-            }
-            val metrics = svc.resources.displayMetrics
-            val cx = if (bounds.width() > 0) bounds.exactCenterX() else metrics.widthPixels / 2f
-            val cy = if (bounds.height() > 0) bounds.exactCenterY() else metrics.heightPixels / 3f
-            (svc as? TapAccessibilityService)?.showPointerBadge(AgentPointerModel.Kind.TEXT, "Yazıyor", cx, cy)
+            (svc as? TapAccessibilityService)?.showPointerLabel("Yazıyor")
             val args = Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
@@ -198,8 +188,7 @@ class AccessibilityScreenController : ScreenController {
             "home" -> "Ana ekran"
             else -> "Son uygulamalar"
         }
-        val metrics = svc.resources.displayMetrics
-        (svc as? TapAccessibilityService)?.showPointerBadge(AgentPointerModel.Kind.KEY, label, metrics.widthPixels / 2f, metrics.heightPixels * 0.82f)
+        (svc as? TapAccessibilityService)?.showPointerLabel(label)
         try {
             svc.performGlobalAction(action)
         } catch (t: Throwable) {

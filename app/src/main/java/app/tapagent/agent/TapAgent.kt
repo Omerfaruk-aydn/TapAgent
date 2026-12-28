@@ -43,7 +43,9 @@ class TapAgent(
             http = http,
             onFirstToken = onFirstToken
         ).complete(messages, tools)
-    }
+    },
+    /** İmleç etiketi gibi ilerleme bildirimleri; platform katmanı bağlar, testler boş bırakır. */
+    private val announce: (String) -> Unit = {}
 ) {
     private val executor = ToolExecutor(actions, screen)
 
@@ -107,6 +109,11 @@ class TapAgent(
                         continue
                     }
                     steps++
+                    when (call.name) {
+                        AgentTools.OPEN_APP -> announce("Uygulama açılıyor…")
+                        AgentTools.OPEN_URL -> announce("Bağlantı açılıyor…")
+                        AgentTools.ANSWER_CALL -> announce("Arama cevaplanıyor…")
+                    }
                     val outcome = executor.execute(call.name, parseArgs(call.arguments))
                     if (singleCall) {
                         val summary = fastPathSummary(call, outcome)

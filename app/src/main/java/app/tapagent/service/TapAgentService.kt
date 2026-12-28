@@ -7,12 +7,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.BatteryManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import app.tapagent.R
 import app.tapagent.access.AccessibilityScreenController
+import app.tapagent.access.TapAccessibilityService
 import app.tapagent.actions.AndroidDeviceActions
 import app.tapagent.actions.DeviceActions
 import app.tapagent.agent.CustomCommandMatcher
@@ -60,6 +63,10 @@ class TapAgentService : Service() {
     private var foregroundStarted = false
     private var chargeReceiver: BroadcastReceiver? = null
     private var lastForegroundText: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val hidePointer = Runnable {
+        if (!listening) TapAccessibilityService.instance?.setPointerActive(false)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -120,8 +127,20 @@ class TapAgentService : Service() {
             wakeEngine = SpeechWakeEngine(this, phrase, ::onWakeDecision, ::onWakeState)
         }
         listening = true
+        showPointer()
         registerChargeReceiver()
         updateListenState()
+    }
+
+    private fun showPointer() {
+        mainHandler.removeCallbacks(hidePointer)
+        TapAccessibilityService.instance?.setPointerActive(true)
+    }
+
+    /** Komut bittikten sonra dinleme yoksa imleci kısa bir süre daha görünür tut. */
+    private fun lingerPointer() {
+        mainHandler.removeCallbacks(hidePointer)
+        if (!listening) mainHandler.postDelayed(hidePointer, POINTER_LINGER_MS)
     }
 
     private fun updateListenState() {
@@ -161,6 +180,7 @@ class TapAgentService : Service() {
         actions.vibrate(longArrayOf(0, 25, 60, 25))
         commandJob = scope.launch {
             try {
+                showPointer()
                 val capture = decision.directive == WakeDirective.CAPTURE || decision.command.isBlank()
                 val trace = LatencyTrace(if (capture) "ses" else "kısmi", wakeAt, SystemClock::elapsedRealtime)
                 var text = decision.command.trim()
@@ -212,6 +232,7 @@ class TapAgentService : Service() {
         }
         commandJob = scope.launch {
             try {
+                showPointer()
                 val wakeAt = SystemClock.elapsedRealtime()
                 runCommand(text, LatencyTrace("yazılı", wakeAt, SystemClock::elapsedRealtime))
             } catch (e: CancellationException) {
@@ -219,7 +240,10 @@ class TapAgentService : Service() {
             } catch (t: Throwable) {
                 notifyResult(getString(R.string.generic_error, t.message ?: t.javaClass.simpleName))
             } finally {
-                if (!listening) shutdown()
+                if (!listening) {
+                    lingerPointer()
+                    shutdown()
+                }
             }
         }
     }
@@ -252,7 +276,10 @@ class TapAgentService : Service() {
             return
         }
         updateForeground(getString(R.string.notif_working, text))
-        val result = TapAgent(settings, apiKey, http, screen, actions, trace).run(text)
+        val result = TapAgent(
+            settings, apiKey, http, screen, actions, trace,
+            announce = { label -> TapAccessibilityService.instance?.showPointerLabel(label) }
+        ).run(text)
         finishCommand(text, result.ok, result.summary, trace)
     }
 
@@ -309,7 +336,11 @@ class TapAgentService : Service() {
     private fun shutdown() {
         val wasListening = listening
         listening = false
-        if (wasListening) store.update { it.copy(wakeEnabled = false) }
+        if (wasListening) {
+            store.update { it.copy(wakeEnabled = false) }
+            mainHandler.removeCallbacks(hidePointer)
+            TapAccessibilityService.instance?.setPointerActive(false)
+        }
         commandJob?.cancel()
         commandJob = null
         wakeEngine?.stop()
@@ -326,6 +357,10 @@ class TapAgentService : Service() {
     override fun onDestroy() {
         val wasListening = listening
         listening = false
+        if (wasListening) {
+            mainHandler.removeCallbacks(hidePointer)
+            TapAccessibilityService.instance?.setPointerActive(false)
+        }
         wakeEngine?.stop()
         wakeEngine = null
         unregisterChargeReceiver()
@@ -343,6 +378,7 @@ class TapAgentService : Service() {
         const val EXTRA_COMMAND = "command"
         private const val TAG = "TapAgent"
         private const val FG_ID = Notifier.FG_ID
+        private const val POINTER_LINGER_MS = 2500L
 
         @Volatile
         var isRunning: Boolean = false
