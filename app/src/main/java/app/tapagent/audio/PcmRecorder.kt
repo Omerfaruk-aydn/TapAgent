@@ -7,6 +7,7 @@ import android.media.MediaRecorder
 
 /** 16 kHz mono 16-bit PCM kaydı; bloklayan okuma çağıran iş parçacığında yapılır (IO). */
 class PcmRecorder {
+    @Volatile
     private var record: AudioRecord? = null
 
     @SuppressLint("MissingPermission")
@@ -43,29 +44,38 @@ class PcmRecorder {
         return true
     }
 
-    /** out boyutunu dolduracak şekilde okur; hata olursa -1 döner. */
+    /** out boyutunu dolduracak şekilde okur; hata olursa -1 döner. Başka iş parçacığından stop() çağrılırsa okuma kesilir. */
     fun readChunk(out: ByteArray): Int {
         val rec = record ?: return -1
         var offset = 0
         while (offset < out.size) {
-            val n = rec.read(out, offset, out.size - offset)
+            if (record !== rec) return -1
+            val n = try {
+                rec.read(out, offset, out.size - offset)
+            } catch (t: Throwable) {
+                return -1
+            }
             if (n < 0) return -1
-            if (n == 0) continue
+            if (n == 0) {
+                if (record !== rec) return -1
+                continue
+            }
             offset += n
         }
         return offset
     }
 
     fun stop() {
-        try {
-            record?.stop()
-        } catch (_: Throwable) {
-        }
-        try {
-            record?.release()
-        } catch (_: Throwable) {
-        }
+        val rec = record
         record = null
+        try {
+            rec?.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            rec?.release()
+        } catch (_: Throwable) {
+        }
     }
 
     companion object {

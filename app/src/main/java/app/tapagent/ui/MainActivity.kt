@@ -27,6 +27,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import app.tapagent.R
 import app.tapagent.access.TapAccessibilityService
 import app.tapagent.audio.AndroidStreamControl
@@ -34,10 +35,16 @@ import app.tapagent.data.CustomAction
 import app.tapagent.data.CustomCommand
 import app.tapagent.data.SettingsStore
 import app.tapagent.service.TapAgentService
+import app.tapagent.speech.VoskModelStore
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputLayout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
@@ -68,6 +75,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var addCustomButton: Button
     private lateinit var lastTraceText: TextView
     private lateinit var heroOrb: ImageView
+    private lateinit var localModelStatus: TextView
+    private lateinit var localModelProgress: LinearProgressIndicator
+    private lateinit var localModelDownloadButton: MaterialButton
+    private lateinit var localModelDeleteButton: MaterialButton
+    private var downloadingModel = false
+    private var downloadProgress = 0
     private var orbPulse: ValueAnimator? = null
 
     private val main = Handler(Looper.getMainLooper())
@@ -130,6 +143,10 @@ class MainActivity : AppCompatActivity() {
         lastTraceText = findViewById(R.id.lastTraceText)
         heroOrb = findViewById(R.id.heroOrb)
         heroOrb.setOnClickListener { onStartStop() }
+        localModelStatus = findViewById(R.id.localModelStatus)
+        localModelProgress = findViewById(R.id.localModelProgress)
+        localModelDownloadButton = findViewById(R.id.localModelDownloadButton)
+        localModelDeleteButton = findViewById(R.id.localModelDeleteButton)
     }
 
     private fun setupSpinner() {
@@ -157,6 +174,8 @@ class MainActivity : AppCompatActivity() {
         }
         agentNameInput.doAfterTextChanged { updateWakePreview() }
         wakePrefixInput.doAfterTextChanged { updateWakePreview() }
+        localModelDownloadButton.setOnClickListener { confirmDownloadLocalModel() }
+        localModelDeleteButton.setOnClickListener { confirmDeleteLocalModel() }
     }
 
     private fun loadSettingsIntoUi() {
@@ -204,13 +223,17 @@ class MainActivity : AppCompatActivity() {
         }
         loadSettingsIntoUi()
         TapAccessibilityService.instance?.refreshPointerPreference()
+        reloadServiceIfListening()
+        if (!silent) Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun reloadServiceIfListening() {
         if (TapAgentService.isRunning && store.load().wakeEnabled) {
             try {
                 startService(Intent(this, TapAgentService::class.java).setAction(TapAgentService.ACTION_RELOAD))
             } catch (_: Throwable) {
             }
         }
-        if (!silent) Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
     }
 
     private fun onStartStop() {
@@ -295,6 +318,77 @@ class MainActivity : AppCompatActivity() {
         )
         val trace = store.lastTrace()
         lastTraceText.text = trace.ifBlank { getString(R.string.no_trace_yet) }
+        refreshLocalModelUi()
+    }
+
+    private fun refreshLocalModelUi() {
+        val installed = VoskModelStore.isInstalled(VoskModelStore.modelDir(this))
+        localModelProgress.visibility = if (downloadingModel) View.VISIBLE else View.GONE
+        if (downloadingModel) localModelProgress.setProgressCompat(downloadProgress, true)
+        localModelDownloadButton.isEnabled = !downloadingModel
+        localModelDownloadButton.visibility = if (installed || downloadingModel) View.GONE else View.VISIBLE
+        localModelDeleteButton.visibility = if (installed && !downloadingModel) View.VISIBLE else View.GONE
+        localModelStatus.text = when {
+            downloadingModel -> getString(R.string.local_model_downloading, downloadProgress)
+            installed -> getString(R.string.local_model_installed)
+            else -> getString(R.string.local_model_missing)
+        }
+    }
+
+    private fun confirmDownloadLocalModel() {
+        if (downloadingModel) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.local_model_download_title)
+            .setMessage(R.string.local_model_download_confirm)
+            .setPositiveButton(R.string.local_model_download_confirm_ok) { _, _ -> downloadLocalModel() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun downloadLocalModel() {
+        if (downloadingModel) return
+        downloadingModel = true
+        downloadProgress = 0
+        refreshLocalModelUi()
+        lifecycleScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                try {
+                    VoskModelStore.downloadAndInstall(this@MainActivity) { pct ->
+                        main.post {
+                            if (downloadingModel && pct != downloadProgress) {
+                                downloadProgress = pct
+                                refreshLocalModelUi()
+                            }
+                        }
+                    }
+                    null
+                } catch (t: Throwable) {
+                    t.message ?: t.javaClass.simpleName
+                }
+            }
+            downloadingModel = false
+            refreshLocalModelUi()
+            if (error == null) {
+                Toast.makeText(this@MainActivity, R.string.local_model_downloaded, Toast.LENGTH_SHORT).show()
+                reloadServiceIfListening()
+            } else {
+                Toast.makeText(this@MainActivity, getString(R.string.local_model_failed, error), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun confirmDeleteLocalModel() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.local_model_delete_title)
+            .setMessage(R.string.local_model_delete_confirm)
+            .setPositiveButton(R.string.local_model_delete_action) { _, _ ->
+                VoskModelStore.delete(VoskModelStore.modelDir(this))
+                refreshLocalModelUi()
+                Toast.makeText(this, R.string.local_model_deleted, Toast.LENGTH_SHORT).show()
+                reloadServiceIfListening()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun mark(value: Boolean): String = if (value) "✓" else "✗"

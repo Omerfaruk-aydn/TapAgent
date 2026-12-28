@@ -83,4 +83,24 @@
     <string name="agent_pointer_help">Ajan dinlerken ya da komut çalışırken ekranda bir imleç görünür; dokunduğu, kaydırdığı ve yazdığı yere süzülür.</string>
     <string name="toggle_password">API anahtarını göster veya gizle</string>
     <string name="custom_action_label">Özel komut eylem türü</string>
+    <string name="cancel">Vazgeç</string>
+    <string name="section_local_model">Yerel ses modeli (çevrimdışı)</string>
+    <string name="local_model_help">Vosk Türkçe küçük model (36 MB, Apache 2.0). Kuruluyken uyandırma ve komut yazıya çevirme tamamen telefonda yapılır; ses internete gitmez.</string>
+    <string name="local_model_missing">Kurulu değil — şu an sistem konuşma tanıması kullanılıyor.</string>
+    <string name="local_model_installed">Kurulu: vosk-model-small-tr-0.3 — uyandırma ve komut cihazda yazıya çevriliyor.</string>
+    <string name="local_model_downloading">İndiriliyor… %1$d%%</string>
+    <string name="local_model_download">Modeli indir (36 MB)</string>
+    <string name="local_model_delete">Modeli sil</string>
+    <string name="local_model_download_title">Yerel ses modeli indirilsin mi?</string>
+    <string name="local_model_download_confirm">vosk-model-small-tr-0.3 (36 MB) indirilip bu uygulamanın özel klasörüne kurulacak. Wi-Fi önerilir.</string>
+    <string name="local_model_download_confirm_ok">İndir</string>
+    <string name="local_model_delete_title">Yerel model silinsin mi?</string>
+    <string name="local_model_delete_confirm">Model silinince uyandırma sistem konuşma tanımasına (ağ kullanabilir) döner.</string>
+    <string name="local_model_delete_action">Sil</string>
+    <string name="local_model_downloaded">Yerel ses modeli kuruldu.</string>
+    <string name="local_model_deleted">Yerel ses modeli silindi.</string>
+    <string name="local_model_failed">Yerel model indirilemedi: %1$s</string>
+    <string name="notif_wake_text_local">Dinliyor (yerel model): “%1$s”</string>
+    <string name="wake_error_model">Yerel ses modeli yüklenemedi; modeli yeniden indirin</string>
+    <string name="local_transcribe_empty">Yerel modelden metin çıkmadı.</string>
 </resources>

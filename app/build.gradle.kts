@@ -13,6 +13,10 @@ android {
         targetSdk = 35
         versionCode = 10
         versionName = "0.1.9"
+        ndk {
+            // Vosk + JNA yerel kütüphaneleri yalnızca ARM telefonlar için paketlenir (~20 MB tasarruf).
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
@@ -56,6 +60,7 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.alphacephei:vosk-android:0.3.75")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

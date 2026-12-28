@@ -19,8 +19,20 @@ data class WakeDecision(val directive: WakeDirective, val command: String = "", 
 class WakeGate(
     private val wakePhrase: String,
     private val quietMs: Long = 1200,
-    private val pauseMs: Long = 1500
+    private val pauseMs: Long = 1500,
+    private val allowLastNameOnly: Boolean = false
 ) {
+    // Küçük yerel modeller kısa ön eki düşürebilir ("hey ahmet" -> "ahmet"). Yerel motorda
+    // çok kelimeli ifadenin son kelimesi (ad) tek başına duyulunca da uyan.
+    private val nameOnlyPhrase: String? =
+        if (allowLastNameOnly) TurkishText.tokens(wakePhrase).takeIf { it.size > 1 }?.last()?.original else null
+
+    private fun findMatch(text: String): WakeMatch {
+        val full = WakePhraseMatcher.match(text, wakePhrase)
+        if (full.matched || nameOnlyPhrase == null) return full
+        return WakePhraseMatcher.match(text, nameOnlyPhrase)
+    }
+
     private var armed = false
     private var armedAt = 0L
     private var remainder = ""
@@ -30,7 +42,7 @@ class WakeGate(
     val currentRemainder: String get() = remainder
 
     fun onPartial(text: String, nowMs: Long): WakeDecision {
-        val match = WakePhraseMatcher.match(text, wakePhrase)
+        val match = findMatch(text)
         if (!match.matched) return if (armed) WakeDecision.Wait else WakeDecision.None
         if (!armed) {
             armed = true
@@ -47,7 +59,7 @@ class WakeGate(
     }
 
     fun onFinal(text: String, nowMs: Long): WakeDecision {
-        val match = WakePhraseMatcher.match(text, wakePhrase)
+        val match = findMatch(text)
         if (!armed) {
             if (!match.matched) return WakeDecision.None
             val rest = match.remainder.trim()

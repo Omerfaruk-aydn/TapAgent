@@ -51,4 +51,30 @@ class WakeGateTest {
         assertEquals(WakeDirective.NONE, gate.tick(5000).directive)
         assertEquals(WakeDirective.NONE, gate.onFinal("başka bir şey", 6000).directive)
     }
+
+    @Test fun nameOnlyFallbackWakesWhenLocalModelDropsPrefix() {
+        val gate = WakeGate("hey ahmet", allowLastNameOnly = true)
+        val d = gate.onFinal("ahmet youtube aç", 50)
+        assertEquals(WakeDirective.COMMAND, d.directive)
+        assertEquals("youtube aç", d.command)
+    }
+
+    @Test fun nameOnlyFallbackArmsOnPartialAndCapturesAfterPause() {
+        val gate = WakeGate("hey ahmet", quietMs = 1200, pauseMs = 1500, allowLastNameOnly = true)
+        assertEquals(WakeDirective.WAIT, gate.onPartial("ahmet", 100).directive)
+        assertEquals(WakeDirective.WAIT, gate.tick(1000).directive)
+        assertEquals(WakeDirective.CAPTURE, gate.tick(1601).directive)
+        assertEquals(WakeDirective.NONE, WakeGate("hey ahmet", allowLastNameOnly = true).onFinal("iyi geceler", 60).directive)
+    }
+
+    @Test fun nameOnlyFallbackIsOffByDefault() {
+        val gate = WakeGate("hey ahmet")
+        assertEquals(WakeDirective.NONE, gate.onFinal("ahmet youtube aç", 50).directive)
+    }
+
+    @Test fun nameOnlyFallbackLeavesSingleWordPhraseStrict() {
+        val gate = WakeGate("atlas", allowLastNameOnly = true)
+        assertEquals(WakeDirective.CAPTURE, gate.onFinal("atlas", 50).directive)
+        assertEquals(WakeDirective.NONE, gate.onFinal("atlasta", 60).directive)
+    }
 }

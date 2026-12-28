@@ -23,12 +23,19 @@ import app.tapagent.agent.LatencyTrace
 import app.tapagent.agent.TapAgent
 import app.tapagent.audio.AndroidStreamControl
 import app.tapagent.audio.CommandCapture
+import app.tapagent.audio.CommandCapturer
 import app.tapagent.audio.ListeningSoundMuter
+import app.tapagent.audio.LocalCommandCapture
 import app.tapagent.data.CustomAction
 import app.tapagent.data.SettingsStore
+import app.tapagent.speech.LocalFileTranscriber
+import app.tapagent.speech.LocalSpeech
+import app.tapagent.speech.VoskModelStore
 import app.tapagent.wake.SpeechWakeEngine
+import app.tapagent.wake.VoskWakeEngine
 import app.tapagent.wake.WakeDecision
 import app.tapagent.wake.WakeDirective
+import app.tapagent.wake.WakeEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,8 +43,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -58,7 +67,8 @@ class TapAgentService : Service() {
             .build()
     }
 
-    private var wakeEngine: SpeechWakeEngine? = null
+    private var wakeEngine: WakeEngine? = null
+    private var wakeEngineIsLocal: Boolean? = null
     private var wakePhrase: String = ""
     private var commandJob: Job? = null
     private var listening = false
@@ -92,6 +102,7 @@ class TapAgentService : Service() {
                 }
             }
             ACTION_TEST -> handleTest(intent?.getStringExtra(EXTRA_COMMAND).orEmpty())
+            ACTION_TRANSCRIBE -> handleTranscribe(intent?.getStringExtra(EXTRA_PCM).orEmpty())
             ACTION_START -> {
                 if (ensureForeground(getString(R.string.starting_listening))) startWakeLoop()
             }
@@ -126,10 +137,18 @@ class TapAgentService : Service() {
         val settings = store.load()
         store.update { it.copy(wakeEnabled = true) }
         val phrase = settings.wakePhrase
-        if (wakeEngine == null || wakePhrase != phrase) {
+        val useLocal = VoskModelStore.isInstalled(VoskModelStore.modelDir(this))
+        if (wakeEngine == null || wakePhrase != phrase || wakeEngineIsLocal != useLocal) {
             wakeEngine?.stop()
             wakePhrase = phrase
-            wakeEngine = SpeechWakeEngine(this, phrase, ::onWakeDecision, ::onWakeState)
+            wakeEngineIsLocal = useLocal
+            wakeEngine = if (useLocal) {
+                Log.i(TAG, "uyandırma motoru: yerel Vosk modeli (çevrimdışı)")
+                VoskWakeEngine(this, phrase, ::onWakeDecision, ::onWakeState)
+            } else {
+                Log.i(TAG, "uyandırma motoru: sistem konuşma tanıması")
+                SpeechWakeEngine(this, phrase, ::onWakeDecision, ::onWakeState)
+            }
         }
         listening = true
         showPointer()
@@ -164,16 +183,20 @@ class TapAgentService : Service() {
 
     private fun onWakeState(state: String) {
         when (state) {
-            SpeechWakeEngine.STATE_WOKE -> updateForeground(getString(R.string.notif_woke))
-            SpeechWakeEngine.STATE_LISTENING -> if (listening && commandJob?.isActive != true) {
+            WakeEngine.STATE_WOKE -> updateForeground(getString(R.string.notif_woke))
+            WakeEngine.STATE_LISTENING -> if (listening && commandJob?.isActive != true) {
                 updateForeground(getString(R.string.notif_wake_text, store.load().wakePhrase))
             }
-            SpeechWakeEngine.STATE_LISTENING_SYSTEM -> if (listening && commandJob?.isActive != true) {
+            WakeEngine.STATE_LISTENING_SYSTEM -> if (listening && commandJob?.isActive != true) {
                 updateForeground(getString(R.string.notif_wake_text_system, store.load().wakePhrase))
             }
-            SpeechWakeEngine.STATE_UNAVAILABLE -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_unavailable)))
-            SpeechWakeEngine.STATE_PERMISSION -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_permission)))
-            SpeechWakeEngine.STATE_LANGUAGE -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_language)))
+            WakeEngine.STATE_LISTENING_LOCAL -> if (listening && commandJob?.isActive != true) {
+                updateForeground(getString(R.string.notif_wake_text_local, store.load().wakePhrase))
+            }
+            WakeEngine.STATE_UNAVAILABLE -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_unavailable)))
+            WakeEngine.STATE_PERMISSION -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_permission)))
+            WakeEngine.STATE_LANGUAGE -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_language)))
+            WakeEngine.STATE_MODEL_ERROR -> updateForeground(getString(R.string.notif_error, getString(R.string.wake_error_model)))
         }
     }
 
@@ -194,13 +217,18 @@ class TapAgentService : Service() {
                 if (capture) {
                     val settings = store.load()
                     val apiKey = store.apiKey()
-                    if (apiKey.isBlank()) {
+                    val modelDir = VoskModelStore.modelDir(this@TapAgentService)
+                    val localModel = VoskModelStore.isInstalled(modelDir)
+                    if (!localModel && apiKey.isBlank()) {
                         notifyResult(getString(R.string.need_api_key))
                         return@launch
                     }
                     updateForeground(getString(R.string.notif_woke))
                     trace.markCaptureStart()
-                    val result = CommandCapture(settings, apiKey, http).capture()
+                    val capturer: CommandCapturer =
+                        if (localModel) LocalCommandCapture(modelDir)
+                        else CommandCapture(settings, apiKey, http)
+                    val result = capturer.capture()
                     trace.markCaptureEnd()
                     when (result) {
                         is CommandCapture.Result.Transcript -> text = result.text
@@ -251,6 +279,37 @@ class TapAgentService : Service() {
                     lingerPointer()
                     shutdown()
                 }
+            }
+        }
+    }
+
+    /** Teşhis: 16 kHz mono s16le PCM dosyasını yerel Vosk modeliyle yazıya çevirip sonuç bildirimine yazar. */
+    private fun handleTranscribe(path: String) {
+        if (!ensureForeground(getString(R.string.notif_title_agent))) return
+        if (path.isBlank()) {
+            if (!listening && commandJob?.isActive != true) shutdown()
+            return
+        }
+        if (commandJob?.isActive == true) {
+            notifyResult(getString(R.string.busy))
+            if (!listening) shutdown()
+            return
+        }
+        commandJob = scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    try {
+                        LocalFileTranscriber.transcribe(VoskModelStore.modelDir(this@TapAgentService), File(path))
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "yerel transkripsiyon hatası", t)
+                        null
+                    }
+                }
+                val message = if (text.isNullOrEmpty()) getString(R.string.local_transcribe_empty) else text
+                Log.i(TAG, "yerel transkript: $message")
+                notifyResult(message)
+            } finally {
+                if (!listening) shutdown()
             }
         }
     }
@@ -352,6 +411,8 @@ class TapAgentService : Service() {
         commandJob = null
         wakeEngine?.stop()
         wakeEngine = null
+        wakeEngineIsLocal = null
+        LocalSpeech.release()
         soundMuter.restore()
         unregisterChargeReceiver()
         if (foregroundStarted) {
@@ -371,6 +432,8 @@ class TapAgentService : Service() {
         }
         wakeEngine?.stop()
         wakeEngine = null
+        wakeEngineIsLocal = null
+        LocalSpeech.release()
         soundMuter.restore()
         unregisterChargeReceiver()
         if (wasListening) store.update { it.copy(wakeEnabled = false) }
@@ -384,7 +447,9 @@ class TapAgentService : Service() {
         const val ACTION_STOP = "app.tapagent.action.STOP"
         const val ACTION_TEST = "app.tapagent.action.TEST"
         const val ACTION_RELOAD = "app.tapagent.action.RELOAD"
+        const val ACTION_TRANSCRIBE = "app.tapagent.action.TRANSCRIBE"
         const val EXTRA_COMMAND = "command"
+        const val EXTRA_PCM = "pcm"
         private const val TAG = "TapAgent"
         private const val FG_ID = Notifier.FG_ID
         private const val POINTER_LINGER_MS = 2500L

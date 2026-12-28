@@ -23,7 +23,7 @@ class SpeechWakeEngine(
     private val wakePhrase: String,
     private val onDecision: (WakeDecision) -> Unit,
     private val onState: (String) -> Unit = {}
-) {
+) : WakeEngine {
     private val main = Handler(Looper.getMainLooper())
     private val gate = WakeGate(wakePhrase)
     private var recognizer: SpeechRecognizer? = null
@@ -34,7 +34,7 @@ class SpeechWakeEngine(
     private var restartTask: Runnable? = null
     private var ticker: Runnable? = null
 
-    fun start() {
+    override fun start() {
         desired = true
         main.post {
             if (!tickerAlive) startTicker()
@@ -42,7 +42,7 @@ class SpeechWakeEngine(
         }
     }
 
-    fun pause() {
+    override fun pause() {
         desired = false
         main.post {
             cancelRestart()
@@ -51,7 +51,7 @@ class SpeechWakeEngine(
         }
     }
 
-    fun stop() {
+    override fun stop() {
         desired = false
         main.post {
             cancelRestart()
@@ -97,13 +97,13 @@ class SpeechWakeEngine(
             chosen = WakeRecognizerPolicy.choose(onDeviceAvailable, systemAvailable)
             if (chosen == null) {
                 desired = false
-                onState(STATE_UNAVAILABLE)
+                onState(WakeEngine.STATE_UNAVAILABLE)
                 return
             }
         }
         if (chosen == WakeRecognizerMode.SYSTEM && !systemAvailable) {
             desired = false
-            onState(STATE_UNAVAILABLE)
+            onState(WakeEngine.STATE_UNAVAILABLE)
             return
         }
         var rec = createRecognizer(chosen)
@@ -184,7 +184,7 @@ class SpeechWakeEngine(
         desired = false
         cancelRestart()
         destroyRecognizer()
-        onState(STATE_WOKE)
+        onState(WakeEngine.STATE_WOKE)
         onDecision(decision)
     }
 
@@ -198,7 +198,7 @@ class SpeechWakeEngine(
             if (recognizer == null) return
             consecutiveErrors = 0
             if (desired) {
-                onState(if (mode == WakeRecognizerMode.SYSTEM) STATE_LISTENING_SYSTEM else STATE_LISTENING)
+                onState(if (mode == WakeRecognizerMode.SYSTEM) WakeEngine.STATE_LISTENING_SYSTEM else WakeEngine.STATE_LISTENING)
             }
         }
 
@@ -239,7 +239,7 @@ class SpeechWakeEngine(
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 desired = false
                 destroyRecognizer()
-                onState(STATE_PERMISSION)
+                onState(WakeEngine.STATE_PERMISSION)
                 return
             }
             val quiet = error == SpeechRecognizer.ERROR_NO_MATCH ||
@@ -269,7 +269,7 @@ class SpeechWakeEngine(
                 Log.i(TAG, "uyandırma: dil hatası (kod=$error, mod=$current)")
                 desired = false
                 destroyRecognizer()
-                onState(STATE_LANGUAGE)
+                onState(WakeEngine.STATE_LANGUAGE)
                 return
             }
             destroyRecognizer()
@@ -288,12 +288,6 @@ class SpeechWakeEngine(
 
     companion object {
         private const val TAG = "TapAgentWake"
-        const val STATE_LISTENING = "listening"
-        const val STATE_LISTENING_SYSTEM = "listening_system"
-        const val STATE_WOKE = "woke"
-        const val STATE_UNAVAILABLE = "unavailable"
-        const val STATE_PERMISSION = "permission"
-        const val STATE_LANGUAGE = "language"
         const val LANGUAGE_TAG = "tr-TR"
         private const val TICK_MS = 100L
         private const val QUIET_RESTART_MS = 90L

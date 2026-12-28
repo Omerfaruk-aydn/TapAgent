@@ -9,6 +9,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
+/** Komut kaydı yollarının ortak arayüzü: bulut realtime ASR ya da cihaz-içi Vosk. */
+interface CommandCapturer {
+    suspend fun capture(): CommandCapture.Result
+}
+
 /**
  * Uyandırdıktan sonraki komutu kaydeder: enerji VAD konuşmanın bitişini algılayınca
  * Qwen-Audio-Realtime oturumuna commit atar ve transkripti döndürür.
@@ -18,14 +23,14 @@ class CommandCapture(
     private val settings: TapAgentSettings,
     private val apiKey: String,
     private val http: OkHttpClient
-) {
+) : CommandCapturer {
     sealed class Result {
         data class Transcript(val text: String) : Result()
         object NoSpeech : Result()
         data class Failure(val message: String) : Result()
     }
 
-    suspend fun capture(): Result = withContext(Dispatchers.IO) {
+    override suspend fun capture(): Result = withContext(Dispatchers.IO) {
         val recorder = PcmRecorder()
         if (!recorder.start()) return@withContext Result.Failure("Mikrofon başlatılamadı")
         val client = RealtimeAsrClient(settings.realtimeUrl, apiKey, settings.realtimeModel, http)
