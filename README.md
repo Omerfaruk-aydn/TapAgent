@@ -2,18 +2,21 @@
 
 **Cebindeki sesli telefon ajanı.** "Hey Ahmet, YouTube'u aç" dersin; telefon seni dinler, komutu anlar, ajan ekranda senin yerine dokunur, yazar, kaydırır.
 
-TapAgent, Android 12+ (API 31) telefonlarda çalışan açık kaynak bir ajandır. Uyandırma kelimesi **cihazın kendi konuşma tanımasıyla, model indirmeden** aranır: önce cihaz-içi (çevrimdışı) tanıma denenir; cihaz-içi tanıma yoksa, oluşturulamazsa, Türkçe dil hatası verirse ya da üst üste hata verirse cihazın sistem tanımasına düşülür. Uyandıktan sonra komut Alibaba Token Plan'ın gerçek zamanlı ses modelinden geçer, kararı `deepseek-v4.1-flash` verir, eylemleri Android erişilebilirlik servisi uygular. Hesap girişi yoktur; tek bir Token Plan API anahtarı yeterlidir.
+TapAgent, Android 12+ (API 31) telefonlarda çalışan açık kaynak bir ajandır. Uyandırma kelimesi iki yolla aranır: isteğe bağlı **Yerel ses modeli** (Vosk `vosk-model-small-tr-0.3`, 36 MB, uygulama içinden indirilir) kuruluysa hem uyandırma hem komut yazıya çevirme tamamen telefonda (çevrimdışı) yapılır, ses cihazdan çıkmaz. Kurulu değilse cihazın kendi konuşma tanıması kullanılır: önce cihaz-içi (çevrimdışı) tanıma denenir; cihaz-içi tanıma yoksa, oluşturulamazsa, Türkçe dil hatası verirse ya da üst üste hata verirse cihazın sistem tanımasına düşülür (ağ kullanabilir). Uyandıktan sonra yerel model kuruluysa komut da cihazda Vosk ile yazıya çevrilir; değilse komut Alibaba Token Plan'ın gerçek zamanlı ses modelinden geçer. Kararı `deepseek-v4.1-flash` verir, eylemleri Android erişilebilirlik servisi uygular. Hesap girişi yoktur; tek bir Token Plan API anahtarı yeterlidir.
 
 ## Nasıl çalışır
 
 ```
 Mikrofon (sürekli, ön plan servisi)
-  → Uyandırma: Android SpeechRecognizer (önce on-device çevrimdışı; yoksa sistem tanıması; tr-TR, kısmi sonuç)
+  → Uyandırma (iki motor):
+      • Yerel ses modeli kuruluysa: Vosk (vosk-model-small-tr-0.3) tamamen cihazda; tr-TR, kısmi sonuç
+      • Kurulu değilse: Android SpeechRecognizer (önce on-device çevrimdışı; yoksa sistem tanıması; tr-TR, kısmi sonuç)
       "hey ahmet youtube'u aç"  → uyanır, kalan metin komut olur
       "hey ahmet"               → uyanır, mikrofon komut kaydına devredilir
+      (yerel model kısa ön eki düşürürse "ahmet" tek başına da uyandırır)
   → Bip + titreşim, bildirim: "Dinliyorum…"
   → Komut kaydı: 16 kHz mono PCM + enerji VAD (3 parça ön tampon, konuşma bitince keser)
-  → Qwen-Audio-Realtime (Token Plan WebSocket, manuel commit) → komut metni
+  → Komut metni: yerel model kuruluysa cihazda Vosk; değilse Qwen-Audio-Realtime (Token Plan WebSocket, manuel commit)
   → Yerel özel komut eşleşmesi (API çağrısı yok)
   → deepseek-v4.1-flash (akış + araç çağrıları, düşünme kapalı) → araçlar
   → open_app / open_url / answer_call / see_screen / tap / swipe / type_text / press_key / wait / finish
@@ -39,6 +42,7 @@ Mikrofon (sürekli, ön plan servisi)
 Ayarlar ekranından değiştirilebilenler:
 
 - **Ajan adı ve ön ek:** uyandırma ifadesi (varsayılan `hey` + `Ahmet`); önizleme "Hey Ahmet".
+- **Yerel ses modeli (çevrimdışı):** Vosk `vosk-model-small-tr-0.3` (36 MB, Apache 2.0) uygulama içinden indirilip uygulamanın özel klasörüne kurulur; kuruluyken uyandırma ve komut yazıya çevirme tamamen telefonda yapılır. Kartta durum satırı (kurulu değil / indiriliyor % / kurulu) ve **Modeli indir** / **Modeli sil** düğmeleri bulunur.
 - **Token Plan API anahtarı:** Android Keystore'daki AES-GCM anahtarıyla şifrelenip saklanır (düz metin değil).
 - **Modeller ve uç noktalar:** karar modeli (`deepseek-v4.1-flash`), gerçek zamanlı model (`qwen-audio-3.0-realtime-plus`), sohbet tabanı ve WebSocket adresi.
 - **Dinleme:** uyandırma aç/kapa, sadece şarjdayken dinle.
@@ -51,12 +55,12 @@ Ayarlar ekranından değiştirilebilenler:
 - Ekran eylemleri için **TapAgent Controls** erişilebilirlik servisi açılmalıdır.
 - Uyandırma ön plan servisindedir; Android 12+ arka planda mikrofon başlatmayı kısıtlar, servis uygulama ön plandayken başlatılır.
 - Xiaomi/Huawei/Samsung gibi üreticiler arka plan servisini kısabilir; pil optimizasyonu kapatma adımları ayarlar ekranında anlatılır.
-- Manifestte Android 11+ paket görünürlüğü için `<queries>` içinde `android.speech.RecognitionService` vardır. Cihazda cihaz-içi (çevrimdışı) tanıma varsa o kullanılır; yoksa, Türkçe dil paketi eksikse ya da cihaz-içi tanıma üst üste hata veriyorsa cihazın sistem tanımasına düşülür (bildirimde "sistem tanıması" yazar, ağ kullanabilir). Cihazda hiç konuşma tanıma servisi yoksa uygulama "Cihazda konuşma tanıma servisi yok" durumunu gösterir.
+- Manifestte Android 11+ paket görünürlüğü için `<queries>` içinde `android.speech.RecognitionService` vardır. Cihazda cihaz-içi (çevrimdışı) tanıma varsa o kullanılır; yoksa, Türkçe dil paketi eksikse ya da cihaz-içi tanıma üst üste hata veriyorsa cihazın sistem tanımasına düşülür (bildirimde "sistem tanıması" yazar, ağ kullanabilir). Cihazda hiç konuşma tanıma servisi yoksa uygulama "Cihazda konuşma tanıma servisi yok" durumunu gösterir. Yerel ses modeli kurulduğunda uyandırma ve komut tanıma için bu tanıma servisleri kullanılmaz; modelin indirilmesi bir kez internet ister (yaklaşık 37 MB), sonrası çevrimdışıdır.
 
 ## Gizlilik
 
-- Uyandırmadan önceki ses uygulama tarafından kaydedilmez, diske yazılmaz, Token Plan'a gönderilmez; yalnızca sistem konuşma tanıma servisinde işlenir. Cihaz-içi tanımada ses cihazdan çıkmaz; cihaz-içi tanıma yoksa kullanılan sistem tanıması ağ kullanabilir.
-- Uyandıktan sonra yalnızca komut kaydı Token Plan'a gider; ses dosyası saklanmaz.
+- Uyandırmadan önceki ses uygulama tarafından kaydedilmez, diske yazılmaz, Token Plan'a gönderilmez. Yerel ses modeli kuruluyken bu ses de tamamen cihazda (Vosk) işlenir. Kurulu değilse yalnızca sistem konuşma tanıma servisinde işlenir; cihaz-içi tanımada ses cihazdan çıkmaz, cihaz-içi tanıma yoksa kullanılan sistem tanıması ağ kullanabilir.
+- Uyandıktan sonra yerel ses modeli kuruluysa komut kaydı cihazda Vosk ile yazıya çevrilir ve Token Plan'a ses gitmez; model kurulu değilse yalnızca komut kaydı Token Plan'a gider. Ses dosyası hiçbir durumda saklanmaz.
 - API anahtarı Android Keystore ile şifrelenir; loglara yazılmaz.
 
 ## Geliştirme
@@ -94,11 +98,20 @@ node --test tools/latency_probe.test.mjs   # prob sözleşmesi: anahtarsız hata
 node --test tools/latency_probe.redteam.test.mjs  # prob sertleştirme: hatalı girdi, askıda kalan sunucu, sorgu parametreli URL
 node --test tools/latency_probe.redteam2.test.mjs  # prob ikinci kırmızı takım: commit sonrası kapanan realtime soketi, sessiz askı
 node --test tools/latency_probe.redteam3.test.mjs  # prob üçüncü kırmızı takım: düz metin hata, null çerçeve, #fragment, close el sıkışması
-node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.1.9 etiketi, belgeler
-node tools/verify_release.mjs              # GitHub Release v0.1.9: asset indir, SHA-256 karşılaştır, apksigner --print-certs
+node tools/verify_repo.mjs                 # git: temiz ağaç, adım commit'leri, HEAD == origin/main, v0.2.0 etiketi, belgeler
+node tools/verify_release.mjs              # GitHub Release v0.2.0: asset indir, SHA-256 karşılaştır, apksigner --print-certs
 ```
 
 `tools/verify_release.mjs` ağa bağlıdır (`gh` CLI ve `gh auth`), JDK 17 (`JAVA_HOME` ya da `D:/Android/jdk17`) ve Android SDK build-tools (`ANDROID_HOME`/`ANDROID_SDK_ROOT` ya da `D:/Android/Sdk`) gerektirir. `tools/verify_repo.mjs` çalışma ağacının temiz ve `HEAD`'in `origin/main` ile aynı olmasını ister; önce commit + push gerekir.
+
+## Sürüm 0.2.0
+
+- **Cihaz-içi Türkçe ses modeli (yeni):** Uyandırma ve komut yazıya çevirme artık isteğe bağlı olarak tamamen telefonda yapılabilir. Ayarlardaki **Yerel ses modeli (çevrimdışı)** kartından Vosk `vosk-model-small-tr-0.3` (36 MB, Apache 2.0; `vosk-android` 0.3.75) indirilip uygulamanın özel klasörüne kurulur (indirme ilerlemesi, iptal ve silme desteklenir; model silinince sistem tanımasına dönülür). Model kuruluyken `VoskWakeEngine` 16 kHz PCM akışını cihazda Vosk'a besler (bildirim: "Dinliyor (yerel model): “…”"), uyandıktan sonra komut `LocalCommandCapture` ile yine cihazda yazıya çevrilir — Token Plan'a ses gitmez, API anahtarı yalnızca karar turu için kullanılır. Bu modda API anahtarı boşsa bile uyandırma ve komut yazıya çevirme çalışır.
+- **Yerel uyandırma toleransı:** Küçük Vosk modeli kısa ön eki düşürebiliyor ("hey ahmet" → "ahmet"); yerel motorda çok kelimeli uyandırma ifadesinin son kelimesi (ad) tek başına duyulunca da uyanılır (`WakeGate(allowLastNameOnly = true)`), sistem tanıması ifadeyi aynen arar.
+- **Küçük APK:** Vosk + JNA yerel kütüphanelerinden yalnızca `arm64-v8a` ve `armeabi-v7a` paketlenir (diğer ABI'ler kaldırıldı; debug APK 55,7 MB → 34,1 MB).
+- **Teşhis:** `ACTION_TRANSCRIBE` (`--es pcm <dosya>`) bir PCM dosyasını yerel modelle yazıya döküp sonucu bildirir ve `TapAgent: yerel transkript: …` loglar.
+- **Testler:** `VoskTranscriptTest` 6, `VoskModelStoreTest` 8, `WakeGateTest` 10 (4 yeni isim-yalnız testi); toplam 148 birim testi (34 suite), 17 Node prob testi.
+- **Cihazda doğrulandı (Redmi Note 10S, MIUI 14 / Android 13, debug paketi):** Model uygulama içinden indirilip kuruldu (`files/vosk-model-tr`, 57,5 MB; kart "Kurulu"). `ACTION_TRANSCRIBE` ile: "youtube aç" → "youtube aç"; "hey ahmet" → "ahmet"; "atlas" → "atlas"; "hey atlas" → "atlas"; "hey" (tek başına) → "hey"; "google aç" → "kaç" (küçük modelin sınırı). Yerel motor dinlemeye başladı: logcat `uyandırma motoru: yerel Vosk modeli (çevrimdışı)`, `bip akışı susturuldu stream=5`, `yerel uyandırma başladı (Vosk tr)`.
 
 ## Sürüm 0.1.9
 
@@ -161,4 +174,4 @@ node tools/verify_release.mjs              # GitHub Release v0.1.9: asset indir,
 
 ## Lisans ve atıf
 
-MIT lisanslı [fundotinc/joyride](https://github.com/fundotinc/joyride) projesinden (OpenAI Skydive'in deneysel Android portu) esinlenilmiş ve mimari yaklaşımından yararlanılmıştır; upstream telif ve MIT lisans metni `LICENSE` dosyasında korunur. OpenAI, ChatGPT, Skydive, Joyride, Alibaba veya Qwen ile bağlantılı değildir; bu adlar ve logolar marka olarak kullanılmaz. Ajan imleci (`cursor.png`, `AgentCursor`, `CursorIdle`) ve arayüz tasarım dili Joyride'dan (MIT) uyarlanmıştır; ayrıntılar `THIRD_PARTY_NOTICES.md` dosyasındadır.
+MIT lisanslı [fundotinc/joyride](https://github.com/fundotinc/joyride) projesinden (OpenAI Skydive'in deneysel Android portu) esinlenilmiş ve mimari yaklaşımından yararlanılmıştır; upstream telif ve MIT lisans metni `LICENSE` dosyasında korunur. OpenAI, ChatGPT, Skydive, Joyride, Alibaba veya Qwen ile bağlantılı değildir; bu adlar ve logolar marka olarak kullanılmaz. Ajan imleci (`cursor.png`, `AgentCursor`, `CursorIdle`) ve arayüz tasarım dili Joyride'dan (MIT) uyarlanmıştır; ayrıntılar `THIRD_PARTY_NOTICES.md` dosyasındadır. Yerel konuşma tanıma için Vosk (`vosk-android`, Apache-2.0) ve Vosk Türkçe küçük model (`vosk-model-small-tr-0.3`, Apache-2.0) kullanılır; JNA bileşeni LGPL-2.1+/Apache-2.0 çift lisanslıdır. Ayrıntılar `THIRD_PARTY_NOTICES.md` dosyasındadır.

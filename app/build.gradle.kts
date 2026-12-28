@@ -11,8 +11,8 @@ android {
         applicationId = "app.tapagent"
         minSdk = 31
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.1.9"
+        versionCode = 11
+        versionName = "0.2.0"
         ndk {
             // Vosk + JNA yerel kütüphaneleri yalnızca ARM telefonlar için paketlenir (~20 MB tasarruf).
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
